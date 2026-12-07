@@ -297,7 +297,7 @@ pub(crate) async fn reply_context(
         };
         context.participant = sender.map(|j| j.to_string());
         if let Some(message) = stored.message.as_deref() {
-            context.quoted_message = waproto::buffa::MessageField::some(quotable(message));
+            context.quoted_message = waproto::protobuf::MessageField::some(quotable(message));
         }
     }
     Some(context)

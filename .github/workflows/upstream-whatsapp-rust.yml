@@ -151,11 +151,13 @@ jobs:
           current='${{ steps.revs.outputs.current }}'
           latest='${{ steps.revs.outputs.latest }}'
           sed -i "s/${current}/${latest}/g" Cargo.toml vendor/whatsapp-rust-chat-store/Cargo.toml
+          status=0
           if ! cargo update -p whatsapp-rust > update.log 2>&1; then
             echo "targeted update refused, refreshing the whole lockfile" >> update.log
-            cargo update >> update.log 2>&1
+            cargo update >> update.log 2>&1 || status=$?
           fi
           cat update.log
+          exit "$status"
 
       - name: Build and test against the new rev
         id: verify

@@ -78,7 +78,8 @@ pub(crate) async fn record_incoming(
         },
         msg_type,
         body: text.or(caption),
-        msg_timestamp: info.timestamp,
+        msg_timestamp: chrono::DateTime::from_timestamp_millis(info.timestamp.as_millis())
+            .unwrap_or_default(),
         media: crate::api::shared::sessions::handlers::extract_media_pointer(msg),
         quoted_message_id: quoted.as_ref().map(|(id, _)| id.clone()),
         quoted_sender_jid: quoted.and_then(|(_, participant)| participant),

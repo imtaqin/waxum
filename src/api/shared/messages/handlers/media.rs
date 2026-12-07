@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use base64::Engine;
-use waproto::buffa::MessageField;
+use waproto::protobuf::MessageField;
 
 use super::common::*;
 use crate::api::shared::messages::models::*;

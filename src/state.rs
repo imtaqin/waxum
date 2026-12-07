@@ -22,7 +22,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 use whatsapp_rust::Client;
 
-use crate::api::shared::sessions::models::SessionStatus;
+use crate::api::shared::sessions::models::{PasskeyStateResponse, SessionStatus};
 use crate::api::shared::webhooks::models::{WebhookConfig, WebhookDlqEntry};
 use crate::db::session::DbPool;
 use crate::db::SessionManager;
@@ -159,6 +159,10 @@ pub struct SessionState {
     pub qr_codes: RwLock<Vec<String>>,
 
     pub pair_code: RwLock<Option<String>>,
+
+    /// Pending SHORTCAKE_PASSKEY step. Memory only: the server's options
+    /// and code are short-lived and a restart restarts the link anyway.
+    pub passkey: RwLock<PasskeyStateResponse>,
 
     pub status: RwLock<SessionStatus>,
 
@@ -304,6 +308,7 @@ impl SessionState {
             client: RwLock::new(None),
             qr_codes: RwLock::new(Vec::new()),
             pair_code: RwLock::new(None),
+            passkey: RwLock::new(PasskeyStateResponse::none()),
             status: RwLock::new(SessionStatus::Disconnected),
             event_tx,
             storage_path,
@@ -510,6 +515,27 @@ impl SessionState {
 
     pub fn set_pair_code(&self, code: Option<String>) {
         *self.pair_code.write() = code;
+    }
+
+    pub fn get_passkey(&self) -> PasskeyStateResponse {
+        self.passkey.read().clone()
+    }
+
+    pub fn set_passkey(&self, state: PasskeyStateResponse) {
+        *self.passkey.write() = state;
+    }
+
+    /// Drops any pending passkey step and, when the session was parked in
+    /// a passkey status, moves it to `fallback`.
+    pub fn clear_passkey(&self, fallback: SessionStatus) {
+        *self.passkey.write() = PasskeyStateResponse::none();
+        let mut status = self.status.write();
+        if matches!(
+            *status,
+            SessionStatus::PasskeyRequired | SessionStatus::PasskeyConfirmationRequired
+        ) {
+            *status = fallback;
+        }
     }
 
     pub fn get_status(&self) -> SessionStatus {

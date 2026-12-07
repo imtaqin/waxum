@@ -4,7 +4,7 @@ use axum::{
 };
 use wacore::proto_helpers::MessageExt;
 use wacore_binary::jid::{Jid, Server};
-use waproto::buffa::MessageField;
+use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 use whatsapp_rust::PollVoteCiphertext;
 

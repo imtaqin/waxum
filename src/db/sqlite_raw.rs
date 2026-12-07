@@ -1,11 +1,11 @@
-//! Thin safe wrapper over `libsqlite3-sys` 0.37.
+//! Thin safe wrapper over `libsqlite3-sys`.
 //!
-//! We can't use `rusqlite` directly: it pins `libsqlite3-sys ^0.36` while
-//! `whatsapp-rust-sqlite-storage` pulls `^0.37`, and both crates `links =
-//! "sqlite3"`, so cargo refuses two copies of the native lib. This wrapper
-//! exposes just enough of the C API for the session/webhook/contacts
-//! queries and rides on the same `libsqlite3-sys` 0.37 the upstream
-//! whatsapp-rust storage already brings in.
+//! We can't use `rusqlite` directly: `libsqlite3-sys` `links = "sqlite3"`,
+//! so cargo allows one copy of the native lib, and the version is set by
+//! `whatsapp-rust-sqlite-storage` (and diesel in the vendored chat store),
+//! which rusqlite does not track. This wrapper exposes just enough of the C
+//! API for the session/webhook/contacts queries and rides on the same
+//! `libsqlite3-sys` the upstream storage brings in (0.40 as of waxum 0.17).
 
 use libsqlite3_sys::*;
 use parking_lot::Mutex;
