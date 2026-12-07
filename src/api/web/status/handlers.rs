@@ -3,7 +3,7 @@ use axum::{
     Json,
 };
 use wacore_binary::jid::Jid;
-use waproto::buffa::MessageField;
+use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 
 use crate::api::common::SuccessResponse;
@@ -128,7 +128,7 @@ pub async fn post_text_status(
     Path(session_id): Path<String>,
     Json(request): Json<crate::api::web::status::models::TextStatusRequest>,
 ) -> Result<Json<crate::api::web::status::models::StatusPostResponse>, ApiError> {
-    use waproto::buffa::Enumeration;
+    use waproto::protobuf::Enumeration;
     let client = get_client(&state, &session_id)?;
     let recipients = status_recipients(&state, &session_id).await;
     let argb = request.background_argb.unwrap_or(0xFF00_7C6C);

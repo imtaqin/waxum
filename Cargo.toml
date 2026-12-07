@@ -10,13 +10,13 @@ repository = "https://github.com/imtaqin/waxum"
 [dependencies]
 
 rand = "0.8"
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed", default-features = true, features = ["voip", "tracing", "passkey"] }
-wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775", default-features = true, features = ["voip", "tracing", "passkey"] }
+wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
 # Chat store was extracted from the whatsapp-rust monorepo (#1346) without a
 # published replacement yet — vendored here from the last monorepo rev that
 # carried it, with its wacore deps re-pointed at the same rev as the rest.
@@ -45,7 +45,7 @@ mysql_async = { version = "0.35", default-features = false, features = ["default
 # SQLite — used as the zero-config fallback when DATABASE_URL is unset so
 # `cargo run` "just works" against a local file (./waxum.db) without needing
 # Postgres or MySQL running.
-libsqlite3-sys = { version = "0.38", features = [] }
+libsqlite3-sys = { version = "0.40", features = [] }
 
 # Environment
 dotenvy = "0.15"

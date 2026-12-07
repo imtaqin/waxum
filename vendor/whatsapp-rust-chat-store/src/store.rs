@@ -378,7 +378,7 @@ struct RangeBound {
 }
 
 fn range_bound(
-    range: &buffa::MessageField<wa::sync_action_value::SyncActionMessageRange>,
+    range: &waproto::protobuf::MessageField<wa::sync_action_value::SyncActionMessageRange>,
 ) -> Option<RangeBound> {
     let range = range.as_option()?;
     let ts_secs = range.last_message_timestamp.filter(|&ts| ts > 0)?;
@@ -738,7 +738,7 @@ fn apply_writer_msg(
                 if let Some(ack) = deferred.take_matching(
                     msg_id,
                     &chat_str,
-                    wacore::time::now_utc().timestamp_millis(),
+                    wacore::time::now_utc().as_millis(),
                 ) && let AckApplied::Deferrable(_) = apply_server_ack(conn, device_id, &ack, cs)?
                 {
 
@@ -929,7 +929,7 @@ fn apply_event(
         Event::GroupUpdate(update) => apply_group_update(conn, device_id, update, cs),
         Event::ServerAck(ack) => {
             if let AckApplied::Deferrable(chat) = apply_server_ack(conn, device_id, ack, cs)? {
-                deferred.defer(ack, chat, wacore::time::now_utc().timestamp_millis());
+                deferred.defer(ack, chat, wacore::time::now_utc().as_millis());
             }
             Ok(())
         }
@@ -949,7 +949,7 @@ fn apply_event(
                     msg_id: &undec.info.id,
                     sender_jid: &sender,
                     from_me: undec.info.source.is_from_me,
-                    timestamp_ms: undec.info.timestamp.timestamp_millis(),
+                    timestamp_ms: undec.info.timestamp.as_millis(),
                     kind,
                     text: None,
                     proto: None,
@@ -967,7 +967,7 @@ fn apply_event(
                     &chat,
                     ChatBump {
                         msg_id: &undec.info.id,
-                        ts_ms: undec.info.timestamp.timestamp_millis(),
+                        ts_ms: undec.info.timestamp.as_millis(),
                         preview: None,
                         kind: Some(kind),
                         unread_delta: i32::from(!undec.info.source.is_from_me),
@@ -995,7 +995,7 @@ fn apply_event(
                 .action
                 .pinned
                 .unwrap_or(false)
-                .then(|| update.timestamp.timestamp_millis());
+                .then(|| update.timestamp.as_millis());
             let chat = crate::lid::route_chat_key(conn, device_id, &update.jid.to_string(), cs)?;
             ensure_chat(conn, device_id, &chat)?;
             diesel::update(chat_row(device_id, &chat))
@@ -1068,7 +1068,7 @@ fn apply_event(
 
                         let watermark = newest
                             .flatten()
-                            .unwrap_or_else(|| update.timestamp.timestamp_millis());
+                            .unwrap_or_else(|| update.timestamp.as_millis());
                         advance_read_state(conn, device_id, &chat, watermark, &[])?
                     }
                 };
@@ -1221,7 +1221,7 @@ fn apply_inbound(
         cs.message_chats.insert(wire);
     }
     let sender = info.source.sender.to_string();
-    let ts_ms = info.timestamp.timestamp_millis();
+    let ts_ms = info.timestamp.as_millis();
 
 
     if !info.push_name.is_empty() && !info.source.is_from_me {
@@ -1660,7 +1660,7 @@ fn apply_receipt(
 
 
     let chat = receipt.source.chat.to_non_ad_string();
-    let ts_ms = receipt.timestamp.timestamp_millis();
+    let ts_ms = receipt.timestamp.as_millis();
     let message_ids: Vec<String> = receipt.message_ids.iter().map(|id| id.to_string()).collect();
 
     let status = match receipt.r#type {
@@ -2189,7 +2189,7 @@ fn apply_server_ack(
     let server_timestamp_ms = ack
         .timestamp
         .filter(|_| ack.error.is_none())
-        .map(|timestamp| timestamp.timestamp_millis());
+        .map(|timestamp| timestamp.as_millis());
     let timestamp_updated = if let Some(timestamp_ms) = server_timestamp_ms {
         diesel::update(
             message_row(device_id, &chat, &ack.id)
@@ -2532,7 +2532,7 @@ fn apply_group_update(
         update
             .notification_id
             .clone()
-            .unwrap_or_else(|| update.timestamp.timestamp_millis().to_string()),
+            .unwrap_or_else(|| update.timestamp.as_millis().to_string()),
         update.action_index
     );
     let stored = insert_message(
@@ -2543,7 +2543,7 @@ fn apply_group_update(
             msg_id: &msg_id,
             sender_jid: &actor,
             from_me: false,
-            timestamp_ms: update.timestamp.timestamp_millis(),
+            timestamp_ms: update.timestamp.as_millis(),
             kind: KIND_SYSTEM,
             text: Some(&text),
             proto: None,

@@ -15,17 +15,17 @@ search = []
 base64 = "0.22"
 buffa = { version = "0.9.1", default-features = false, features = ["json"] }
 chrono = { version = "0.4", default-features = false, features = ["now"] }
-diesel = { version = "2.3.11", default-features = false, features = ["sqlite", "r2d2", "32-column-tables"] }
-diesel_migrations = { version = "2.3.2", default-features = false, features = ["sqlite"] }
+diesel = { version = "2.4.0", default-features = false, features = ["sqlite", "r2d2", "32-column-tables"] }
+diesel_migrations = { version = "2.4.0", default-features = false, features = ["sqlite"] }
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2.0.19"
 tokio = { version = "1.53.1", default-features = false, features = ["sync", "rt", "macros"] }
-wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed", default-features = false }
-wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed", default-features = false }
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
+wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775", default-features = false }
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775", default-features = false }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
 
 [dev-dependencies]
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }

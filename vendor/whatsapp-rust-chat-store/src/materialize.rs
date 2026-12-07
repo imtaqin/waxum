@@ -268,7 +268,7 @@ fn has_any_content(base: &wa::Message) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use buffa::MessageField;
+    use waproto::protobuf::MessageField;
     use wacore::proto_helpers::MessageBuilderExt;
 
     fn key_for(id: &str) -> MessageField<wa::MessageKey> {

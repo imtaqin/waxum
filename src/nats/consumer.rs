@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use async_nats::jetstream::{self, consumer::PullConsumer, AckKind};
 use futures::StreamExt;
-use waproto::buffa::{Enumeration, MessageField};
+use waproto::protobuf::{Enumeration, MessageField};
 
 use crate::api::shared::messages::handlers::{get_client, get_media_data, parse_jid};
 use crate::state::AppState;

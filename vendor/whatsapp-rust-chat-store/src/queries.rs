@@ -808,7 +808,7 @@ impl ChatStore {
     ) -> Result<()> {
         use schema::media_refs::dsl;
         let device_id = self.device_id();
-        let now_ms = wacore::time::now_utc().timestamp_millis();
+        let now_ms = wacore::time::now_utc().as_millis();
         self.db()
             .run(move |conn| {
                 diesel::insert_into(dsl::media_refs)

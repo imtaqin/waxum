@@ -5,7 +5,7 @@
 use crate::api::shared::messages::models::FakeReplyConfig;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use waproto::buffa::MessageField;
+use waproto::protobuf::MessageField;
 use waproto::whatsapp as wa;
 
 // ── Indonesian realistic data pools ─────────────────────────────────────────

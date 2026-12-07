@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use base64::Engine;
-use waproto::buffa::{Enumeration, MessageField};
+use waproto::protobuf::{Enumeration, MessageField};
 
 use super::common::*;
 use crate::api::shared::messages::models::*;
@@ -690,9 +690,9 @@ pub async fn execute_cta_url(
         title: Some(header_title),
         has_media_attachment: Some(header_media.is_some()),
         media: header_media.map(|img| {
-            waproto::whatsapp::__buffa::oneof::message::interactive_message::header::Media::ImageMessage(
-                Box::new(img),
-            )
+            waproto::whatsapp::message::interactive_message::header::Media::ImageMessage(Box::new(
+                img,
+            ))
         }),
         ..Default::default()
     });

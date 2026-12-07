@@ -44,9 +44,9 @@ ignore = [
     "RUSTSEC-2026-0545", # zip: build-time only, bundled archive
     "RUSTSEC-2026-0548", # zip: build-time only, bundled archive
 
-    # libsqlite3-sys 0.38.2 is the newest release diesel 2.3 accepts, and
-    # waxum's hand-rolled SQLite wrapper must share that one copy because
-    # the crate links the native library. The fix needs libsqlite3-sys 0.39,
-    # which waits on a diesel release that allows it.
-    "RUSTSEC-2026-0459", # libsqlite3-sys: bundled C SQLite CVE
+    # curve25519-dalek 4.1.3 arrives only through async-nats -> nkeys, with
+    # just the `digest` feature. The bug is in the AVX-512 backend, which is
+    # compiled only with the crate's simd features, so waxum never runs it.
+    # The fix is 5.1, which waits on an nkeys release that allows it.
+    "RUSTSEC-2026-0620", # curve25519-dalek: AVX-512 backend not built
 ]

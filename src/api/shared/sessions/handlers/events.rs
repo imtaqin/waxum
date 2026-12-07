@@ -1194,7 +1194,7 @@ pub(super) fn event_to_json(
                 "notify": call.notify,
                 "platform": call.platform,
                 "version": call.version,
-                "timestamp": call.timestamp.map(|t| t.timestamp()),
+                "timestamp": call.timestamp.map(|t| t.as_secs()),
                 "offline": call.offline,
                 "action": format!("{:?}", call.action),
             })
@@ -1203,14 +1203,14 @@ pub(super) fn event_to_json(
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "author": update.author.as_ref().map(|j| j.to_string()).unwrap_or_default(),
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
             })
         }
         Event::UserAboutUpdate(update) => {
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "status": update.status,
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
             })
         }
         Event::SelfPushNameUpdated(update) => {
@@ -1235,27 +1235,27 @@ pub(super) fn event_to_json(
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "pinned": update.action.pinned,
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
             })
         }
         Event::MuteUpdate(update) => {
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "muted": update.action.muted,
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
             })
         }
         Event::ArchiveUpdate(update) => {
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "archived": update.action.archived,
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
             })
         }
         Event::MarkChatAsReadUpdate(update) => {
             serde_json::json!({
                 "jid": update.jid.to_string(),
-                "timestamp": update.timestamp.timestamp(),
+                "timestamp": update.timestamp.as_secs(),
                 "from_full_sync": update.from_full_sync,
             })
         }
@@ -1284,7 +1284,7 @@ pub(super) fn event_to_json(
                 "call_creator_jid": sync.call_creator_jid.to_string(),
                 "call_id": sync.call_id,
                 "from_me": sync.from_me,
-                "timestamp": sync.timestamp.timestamp(),
+                "timestamp": sync.timestamp.as_secs(),
                 "from_full_sync": sync.from_full_sync,
                 "record": format!("{:?}", sync.record),
             })
@@ -1367,7 +1367,7 @@ mod tests {
 
     mod media_pointer {
         use super::super::*;
-        use waproto::buffa::MessageField;
+        use waproto::protobuf::MessageField;
         use waproto::whatsapp::message as wm;
         use waproto::whatsapp::Message;
 
@@ -1417,7 +1417,7 @@ mod tests {
 
     mod interactive_replies {
         use super::super::*;
-        use waproto::buffa::MessageField;
+        use waproto::protobuf::MessageField;
         use waproto::whatsapp::message as wm;
         use waproto::whatsapp::{ContextInfo, Message};
 
@@ -1674,7 +1674,10 @@ mod tests {
                 .call_creator_jid("12345@s.whatsapp.net".parse().unwrap())
                 .call_id("call-1".to_string())
                 .from_me(true)
-                .timestamp(chrono::Utc::now())
+                .timestamp(
+                    wacore::Timestamp::from_secs(chrono::Utc::now().timestamp())
+                        .unwrap_or_default(),
+                )
                 .record(Box::new(waproto::whatsapp::CallLogRecord::default()))
                 .from_full_sync(false)
                 .build(),
@@ -1710,7 +1713,10 @@ mod tests {
                 .call_creator_jid("12345@s.whatsapp.net".parse().unwrap())
                 .call_id("call-1".to_string())
                 .from_me(true)
-                .timestamp(chrono::Utc::now())
+                .timestamp(
+                    wacore::Timestamp::from_secs(chrono::Utc::now().timestamp())
+                        .unwrap_or_default(),
+                )
                 .record(Box::new(waproto::whatsapp::CallLogRecord::default()))
                 .from_full_sync(true)
                 .build(),

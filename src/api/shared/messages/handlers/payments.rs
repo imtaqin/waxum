@@ -4,7 +4,7 @@ use axum::{
     extract::{Path, State},
     Json,
 };
-use waproto::buffa::{Enumeration, MessageField};
+use waproto::protobuf::{Enumeration, MessageField};
 
 use super::common::*;
 use crate::api::shared::messages::models::*;

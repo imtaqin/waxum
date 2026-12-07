@@ -464,7 +464,7 @@ fn realtime(event: &WaEvent) -> Option<WireEvent> {
         WaEvent::Presence(update) => Some(WireEvent::Presence {
             jid: update.from.to_non_ad_string(),
             available: update.status == PresenceStatus::Available,
-            last_seen_ms: update.last_seen.map(|t| t.timestamp_millis()),
+            last_seen_ms: update.last_seen.map(|t| t.as_millis()),
         }),
         WaEvent::ChatPresence(update) => Some(WireEvent::Typing {
             chat: update.source.chat.to_non_ad_string(),
