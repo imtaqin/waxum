@@ -107,7 +107,10 @@ pub async fn connect_session(
         let s = runtime.get_status();
         if matches!(
             s,
-            SessionStatus::WaitingForQr | SessionStatus::WaitingForPairCode
+            SessionStatus::WaitingForQr
+                | SessionStatus::WaitingForPairCode
+                | SessionStatus::PasskeyRequired
+                | SessionStatus::PasskeyConfirmationRequired
         ) {
             return Err(ApiError::AlreadyConnected);
         }
@@ -345,7 +348,11 @@ pub(super) async fn ensure_connecting_for_wait(
     let s = runtime.get_status();
     if matches!(
         s,
-        SessionStatus::Connecting | SessionStatus::WaitingForQr | SessionStatus::WaitingForPairCode
+        SessionStatus::Connecting
+            | SessionStatus::WaitingForQr
+            | SessionStatus::WaitingForPairCode
+            | SessionStatus::PasskeyRequired
+            | SessionStatus::PasskeyConfirmationRequired
     ) {
         return Ok(runtime);
     }
@@ -574,6 +581,7 @@ pub async fn disconnect_session(
     runtime.set_client(None);
     runtime.set_qr_codes(vec![]);
     runtime.set_pair_code(None);
+    runtime.set_passkey(crate::api::shared::sessions::models::PasskeyStateResponse::none());
     runtime.clear_reconnecting();
 
     let _ = state
@@ -605,6 +613,7 @@ pub(crate) async fn unlink_session(state: &AppState, session_id: &str) {
         runtime.clear_reconnecting();
         runtime.clear_pair_state();
         runtime.set_pair_code(None);
+        runtime.set_passkey(crate::api::shared::sessions::models::PasskeyStateResponse::none());
         runtime.clear_logout_history();
     }
 

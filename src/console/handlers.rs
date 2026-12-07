@@ -172,6 +172,8 @@ fn status_row(s: SessionStatus) -> (&'static str, &'static str) {
         SessionStatus::Connecting => ("connecting", "Connecting"),
         SessionStatus::WaitingForQr => ("pairing", "Waiting for QR scan"),
         SessionStatus::WaitingForPairCode => ("pairing", "Waiting for pair code"),
+        SessionStatus::PasskeyRequired => ("pairing", "Waiting for passkey"),
+        SessionStatus::PasskeyConfirmationRequired => ("pairing", "Confirm passkey code"),
         SessionStatus::Disconnected => ("idle", "Disconnected"),
     }
 }

@@ -22,6 +22,14 @@ pub fn session_routes() -> Router<AppState> {
         )
         .route("/{session_id}/pair", post(handlers::pair_session))
         .route(
+            "/{session_id}/passkey",
+            get(handlers::get_passkey).post(handlers::submit_passkey),
+        )
+        .route(
+            "/{session_id}/passkey/confirm",
+            post(handlers::confirm_passkey),
+        )
+        .route(
             "/{session_id}/disconnect",
             post(handlers::disconnect_session),
         )

@@ -82,6 +82,9 @@ pub enum ApiError {
 
     #[error("NATS error: {0}")]
     NatsError(String),
+
+    #[error("Conflict: {0}")]
+    Conflict(String),
 }
 
 impl IntoResponse for ApiError {
@@ -104,6 +107,7 @@ impl IntoResponse for ApiError {
             ApiError::NotAuthenticated => (StatusCode::UNAUTHORIZED, self.to_string()),
             ApiError::NotConnected => (StatusCode::SERVICE_UNAVAILABLE, self.to_string()),
             ApiError::AlreadyConnected => (StatusCode::CONFLICT, self.to_string()),
+            ApiError::Conflict(_) => (StatusCode::CONFLICT, self.to_string()),
             ApiError::SessionNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
             ApiError::InvalidJid(_) => (StatusCode::BAD_REQUEST, self.to_string()),
             ApiError::MessageNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),

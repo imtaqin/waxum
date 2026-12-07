@@ -289,7 +289,9 @@ pub async fn fleet_stats(State(state): State<AppState>) -> Result<Json<FleetStat
             SessionStatus::Connected | SessionStatus::LoggedIn => connected += 1,
             SessionStatus::Connecting
             | SessionStatus::WaitingForQr
-            | SessionStatus::WaitingForPairCode => connecting += 1,
+            | SessionStatus::WaitingForPairCode
+            | SessionStatus::PasskeyRequired
+            | SessionStatus::PasskeyConfirmationRequired => connecting += 1,
             SessionStatus::Disconnected if !s.is_logged_in => logged_out += 1,
             _ => disconnected += 1,
         }

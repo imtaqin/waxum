@@ -1,6 +1,6 @@
 //! Whatsapp-rust event handling: persistence, webhook payload shaping and message extraction.
 
-use crate::api::shared::sessions::models::SessionStatus;
+use crate::api::shared::sessions::models::{PasskeyStateResponse, SessionStatus};
 use crate::state::AppState;
 use wacore::proto_helpers::MessageExt;
 
@@ -69,8 +69,77 @@ pub(super) async fn handle_event(
                 ps.last_error = None;
             });
         }
+        Event::PairPasskeyRequest(request) => {
+            tracing::info!(session_id = %session_id, "passkey assertion requested");
+            runtime.set_passkey(PasskeyStateResponse::awaiting_response(
+                &request.request_options_json,
+            ));
+            runtime.set_status(SessionStatus::PasskeyRequired);
+            let _ = state
+                .session_manager()
+                .update_session_status(session_id, SessionStatus::PasskeyRequired, false)
+                .await;
+        }
+        Event::PairPasskeyConfirmation(confirmation) => {
+            tracing::info!(
+                session_id = %session_id,
+                skip_handoff_ux = confirmation.skip_handoff_ux,
+                "passkey accepted, pairing code ready"
+            );
+            let rp_id = runtime.get_passkey().rp_id;
+            runtime.set_passkey(PasskeyStateResponse::awaiting_confirmation(
+                rp_id,
+                &confirmation.code,
+                confirmation.skip_handoff_ux,
+            ));
+            runtime.set_status(SessionStatus::PasskeyConfirmationRequired);
+            let _ = state
+                .session_manager()
+                .update_session_status(
+                    session_id,
+                    SessionStatus::PasskeyConfirmationRequired,
+                    false,
+                )
+                .await;
+            if confirmation.skip_handoff_ux {
+                let session_id = session_id.to_owned();
+                let client = client.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = client.send_passkey_confirmation().await {
+                        tracing::warn!(
+                            session_id = %session_id,
+                            error = %e,
+                            "passkey auto-confirmation of a re-link failed"
+                        );
+                    }
+                });
+            }
+        }
+        Event::PairPasskeyError(failed) => {
+            tracing::warn!(
+                session_id = %session_id,
+                error = %failed.error,
+                continuation = failed.continuation,
+                "passkey link failed"
+            );
+            let rp_id = runtime.get_passkey().rp_id;
+            runtime.clear_passkey(SessionStatus::Connecting);
+            runtime.set_passkey(PasskeyStateResponse::failed(
+                rp_id,
+                &failed.error,
+                failed.continuation,
+            ));
+            runtime.update_pair_state(|ps| {
+                ps.last_error = Some(format!("passkey: {}", failed.error));
+            });
+            let _ = state
+                .session_manager()
+                .update_session_status(session_id, runtime.get_status(), false)
+                .await;
+        }
         Event::Connected(_) => {
             tracing::info!("Session {}: Connected", session_id);
+            runtime.set_passkey(PasskeyStateResponse::none());
             if runtime.reconnecting_for_secs().is_some() {
                 crate::metrics::record_session_reconnect(session_id);
             }
@@ -143,6 +212,7 @@ pub(super) async fn handle_event(
                 let _ = client.shutdown().await;
             }
             runtime.set_status(SessionStatus::Disconnected);
+            runtime.set_passkey(PasskeyStateResponse::none());
             runtime.set_client(None);
             runtime.clear_reconnecting();
             let _ = state
@@ -1254,6 +1324,25 @@ pub(super) fn event_to_json(
                 "retry_after_seconds": failed.backoff.map(|d| d.as_secs()),
             })
         }
+        Event::PairPasskeyRequest(request) => {
+            let pending = PasskeyStateResponse::awaiting_response(&request.request_options_json);
+            serde_json::json!({
+                "rp_id": pending.rp_id,
+                "request_options_json": request.request_options_json,
+            })
+        }
+        Event::PairPasskeyConfirmation(confirmation) => {
+            serde_json::json!({
+                "code": confirmation.code,
+                "skip_handoff_ux": confirmation.skip_handoff_ux,
+            })
+        }
+        Event::PairPasskeyError(failed) => {
+            serde_json::json!({
+                "error": failed.error,
+                "continuation": failed.continuation,
+            })
+        }
         Event::PairError(failed) => {
             serde_json::json!({
                 "jid": failed.id.to_string(),
@@ -1674,6 +1763,46 @@ mod tests {
         assert_eq!(json["event"], "pair_code");
         assert_eq!(json["data"]["code"], "ABCD1234");
         assert_eq!(json["data"]["timeout_seconds"], 180);
+    }
+
+    #[test]
+    fn passkey_events_carry_their_payload() {
+        use wacore::types::events::{
+            Event, PairPasskeyConfirmation, PairPasskeyError, PairPasskeyRequest,
+        };
+
+        let options = r#"{"challenge":"YWJj","rpId":"web.whatsapp.com"}"#;
+        let request = Event::PairPasskeyRequest(
+            PairPasskeyRequest::builder()
+                .request_options_json(options.to_string())
+                .build(),
+        );
+        let json = event_to_json(&request, "sess");
+        assert_eq!(json["event"], "pair_passkey_request");
+        assert_eq!(json["data"]["request_options_json"], options);
+        assert_eq!(json["data"]["rp_id"], "web.whatsapp.com");
+
+        let confirmation = Event::PairPasskeyConfirmation(
+            PairPasskeyConfirmation::builder()
+                .code("ABCD-EFGH".to_string())
+                .skip_handoff_ux(false)
+                .build(),
+        );
+        let json = event_to_json(&confirmation, "sess");
+        assert_eq!(json["event"], "pair_passkey_confirmation");
+        assert_eq!(json["data"]["code"], "ABCD-EFGH");
+        assert_eq!(json["data"]["skip_handoff_ux"], false);
+
+        let failed = Event::PairPasskeyError(
+            PairPasskeyError::builder()
+                .error("bad signature".to_string())
+                .continuation(true)
+                .build(),
+        );
+        let json = event_to_json(&failed, "sess");
+        assert_eq!(json["event"], "pair_passkey_error");
+        assert_eq!(json["data"]["error"], "bad signature");
+        assert_eq!(json["data"]["continuation"], true);
     }
 
     #[test]

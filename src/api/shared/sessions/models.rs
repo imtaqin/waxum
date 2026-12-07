@@ -11,6 +11,12 @@ pub enum SessionStatus {
     Connecting,
     WaitingForQr,
     WaitingForPairCode,
+    /// The server asked for a WebAuthn passkey assertion before it will
+    /// link this device. See `GET /sessions/{id}/passkey`.
+    PasskeyRequired,
+    /// The passkey was accepted and the pairing code is waiting for
+    /// `POST /sessions/{id}/passkey/confirm`.
+    PasskeyConfirmationRequired,
     Connected,
     LoggedIn,
 }
@@ -28,6 +34,8 @@ impl SessionStatus {
             SessionStatus::Connecting => "connecting",
             SessionStatus::WaitingForQr => "waiting_for_qr",
             SessionStatus::WaitingForPairCode => "waiting_for_pair_code",
+            SessionStatus::PasskeyRequired => "passkey_required",
+            SessionStatus::PasskeyConfirmationRequired => "passkey_confirmation_required",
             SessionStatus::Connected => "connected",
             SessionStatus::LoggedIn => "logged_in",
         }
@@ -39,6 +47,8 @@ impl SessionStatus {
             "connecting" => SessionStatus::Connecting,
             "waiting_for_qr" => SessionStatus::WaitingForQr,
             "waiting_for_pair_code" => SessionStatus::WaitingForPairCode,
+            "passkey_required" => SessionStatus::PasskeyRequired,
+            "passkey_confirmation_required" => SessionStatus::PasskeyConfirmationRequired,
             "connected" => SessionStatus::Connected,
             "logged_in" => SessionStatus::LoggedIn,
             _ => SessionStatus::Disconnected,
@@ -57,6 +67,8 @@ impl SessionStatus {
             SessionStatus::Connecting
                 | SessionStatus::WaitingForQr
                 | SessionStatus::WaitingForPairCode
+                | SessionStatus::PasskeyRequired
+                | SessionStatus::PasskeyConfirmationRequired
         )
     }
 
@@ -66,7 +78,9 @@ impl SessionStatus {
             SessionStatus::LoggedIn | SessionStatus::Connected => "bg-success",
             SessionStatus::Connecting
             | SessionStatus::WaitingForQr
-            | SessionStatus::WaitingForPairCode => "bg-warning",
+            | SessionStatus::WaitingForPairCode
+            | SessionStatus::PasskeyRequired
+            | SessionStatus::PasskeyConfirmationRequired => "bg-warning",
             SessionStatus::Disconnected => "bg-secondary",
         }
     }
@@ -214,6 +228,127 @@ pub struct QrCodeResponse {
     pub timeout_seconds: u64,
     /// Current session status
     pub status: SessionStatus,
+}
+
+/// Stage of a SHORTCAKE_PASSKEY link, as reported by
+/// `GET /sessions/{id}/passkey`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PasskeyStage {
+    /// No passkey step is pending.
+    None,
+    /// Waiting for the WebAuthn assertion (`POST /sessions/{id}/passkey`).
+    AwaitingResponse,
+    /// The assertion was sent; waiting for the server to answer.
+    Verifying,
+    /// Waiting for `POST /sessions/{id}/passkey/confirm`.
+    AwaitingConfirmation,
+    /// The last passkey attempt failed; see `error`. A new server request
+    /// moves the stage back to `awaiting_response`.
+    Failed,
+}
+
+/// Pending passkey state of a session. Fields that do not apply to the
+/// current `status` are `null`.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct PasskeyStateResponse {
+    pub status: PasskeyStage,
+    /// Relying-party id from the request options, e.g. `web.whatsapp.com`.
+    pub rp_id: Option<String>,
+    /// The server's `PublicKeyCredentialRequestOptions`, verbatim. Hand it
+    /// to `navigator.credentials.get({ publicKey })` after decoding the
+    /// base64url `challenge` and `allowCredentials[].id` fields. The call
+    /// must run on an origin allowed for `rp_id` (a page on
+    /// `https://web.whatsapp.com`), because browsers refuse an assertion
+    /// for another site's relying party.
+    pub request_options_json: Option<String>,
+    /// Pairing code to compare with the phone, during
+    /// `awaiting_confirmation`.
+    pub code: Option<String>,
+    /// `true` when continuity was already proven by a previous link, so
+    /// the code need not be shown. waxum then confirms by itself.
+    pub skip_handoff_ux: Option<bool>,
+    /// Error of the last failed attempt, during `failed`.
+    pub error: Option<String>,
+    /// Whether that failure happened in the verification stage rather
+    /// than on the initial request.
+    pub continuation: Option<bool>,
+}
+
+impl PasskeyStateResponse {
+    pub fn none() -> Self {
+        Self {
+            status: PasskeyStage::None,
+            rp_id: None,
+            request_options_json: None,
+            code: None,
+            skip_handoff_ux: None,
+            error: None,
+            continuation: None,
+        }
+    }
+
+    /// State for a fresh `PairPasskeyRequest`. `rp_id` is read from the
+    /// options and stays `null` when they omit it or fail to parse.
+    pub fn awaiting_response(request_options_json: &str) -> Self {
+        let rp_id = serde_json::from_str::<serde_json::Value>(request_options_json)
+            .ok()
+            .and_then(|v| v.get("rpId").and_then(|r| r.as_str()).map(str::to_owned));
+        Self {
+            status: PasskeyStage::AwaitingResponse,
+            rp_id,
+            request_options_json: Some(request_options_json.to_owned()),
+            ..Self::none()
+        }
+    }
+
+    pub fn awaiting_confirmation(rp_id: Option<String>, code: &str, skip_handoff_ux: bool) -> Self {
+        Self {
+            status: PasskeyStage::AwaitingConfirmation,
+            rp_id,
+            code: Some(code.to_owned()),
+            skip_handoff_ux: Some(skip_handoff_ux),
+            ..Self::none()
+        }
+    }
+
+    pub fn failed(rp_id: Option<String>, error: &str, continuation: bool) -> Self {
+        Self {
+            status: PasskeyStage::Failed,
+            rp_id,
+            error: Some(error.to_owned()),
+            continuation: Some(continuation),
+            ..Self::none()
+        }
+    }
+}
+
+/// Inner `response` object of a WebAuthn `PublicKeyCredential` assertion.
+/// Every binary field is base64url, as `PublicKeyCredential.toJSON()`
+/// produces it.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PasskeyAssertionResponse {
+    #[serde(rename = "clientDataJSON")]
+    pub client_data_json: String,
+    #[serde(rename = "authenticatorData")]
+    pub authenticator_data: String,
+    pub signature: String,
+    #[serde(rename = "userHandle", default)]
+    pub user_handle: Option<String>,
+}
+
+/// A WebAuthn assertion, in the JSON shape of
+/// `PublicKeyCredential.toJSON()`. Forwarded to WhatsApp as-is.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PasskeyAssertionRequest {
+    pub id: String,
+    /// Credential id, base64url.
+    #[serde(rename = "rawId")]
+    pub raw_id: String,
+    /// Always `public-key`.
+    #[serde(rename = "type")]
+    pub credential_type: String,
+    pub response: PasskeyAssertionResponse,
 }
 
 /// Pair-flow telemetry — surfaced through /status so the backend can

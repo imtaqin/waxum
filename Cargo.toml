@@ -1,6 +1,6 @@
 [package]
 name = "waxum"
-version = "0.16.3"
+version = "0.17.0"
 edition = "2021"
 authors = ["taqin"]
 license = "MIT"
@@ -10,7 +10,7 @@ repository = "https://github.com/imtaqin/waxum"
 [dependencies]
 
 rand = "0.8"
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed", default-features = true, features = ["voip", "tracing"] }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed", default-features = true, features = ["voip", "tracing", "passkey"] }
 wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
 wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
 waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "d4678718b8783c21510415b2185b058de6aa4eed" }
