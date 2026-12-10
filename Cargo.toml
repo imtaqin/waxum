@@ -10,13 +10,13 @@ repository = "https://github.com/imtaqin/waxum"
 [dependencies]
 
 rand = "0.8"
-whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775", default-features = true, features = ["voip", "tracing", "passkey"] }
-wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
-wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
-whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
-whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "6221c0b6f09dc714efb07341699acead31215775" }
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a", default-features = true, features = ["voip", "tracing", "passkey"] }
+wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
+whatsapp-rust-tokio-transport = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
+whatsapp-rust-ureq-http-client = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "29ac459e06cabb8f50ae2f947e510b8f3d69c63a" }
 # Chat store was extracted from the whatsapp-rust monorepo (#1346) without a
 # published replacement yet — vendored here from the last monorepo rev that
 # carried it, with its wacore deps re-pointed at the same rev as the rest.
