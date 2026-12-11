@@ -16,10 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust (repo-pinned nightly) + android target
-        run: |
-          rustup toolchain install --profile minimal
-          rustup target add aarch64-linux-android
+      - name: Install Rust nightly
+        uses: dtolnay/rust-toolchain@nightly
 
       - name: Install dependencies
         run: |
@@ -32,6 +30,9 @@ jobs:
         with:
           ndk-version: r28
           add-to-path: false
+
+      - name: Add the android target to the repo-pinned toolchain
+        run: rustup target add aarch64-linux-android
 
       # Same reasoning as ci.yml: cache the registry, never `target/`.
       - name: Cache cargo registry + git
@@ -48,6 +49,10 @@ jobs:
       - name: Build (aarch64-linux-android)
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          NDK_BIN: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin
+          CC_aarch64_linux_android: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
+          CXX_aarch64_linux_android: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang++
+          AR_aarch64_linux_android: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar
           CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER: ${{ steps.setup-ndk.outputs.ndk-path }}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
         run: cargo build --release --target aarch64-linux-android
 
