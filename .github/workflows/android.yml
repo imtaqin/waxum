@@ -16,10 +16,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust nightly
-        uses: dtolnay/rust-toolchain@nightly
-        with:
-          targets: aarch64-linux-android
+      - name: Install Rust (repo-pinned nightly) + android target
+        run: |
+          rustup toolchain install --profile minimal
+          rustup target add aarch64-linux-android
 
       - name: Install dependencies
         run: |
