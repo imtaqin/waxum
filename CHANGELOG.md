@@ -4,6 +4,12 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Android build support: `README` instructions for `aarch64-linux-android`
+  (Android NDK) and an `Android` CI workflow that builds and uploads the
+  binary.
+
 ### Fixed
 
 - Link preview metadata containing a literal ampersand followed by Unicode
