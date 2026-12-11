@@ -189,6 +189,21 @@ cargo build --release
 ./target/release/waxum
 ```
 
+### Android / Termux
+
+Android uses bionic libc, so the regular Linux binaries do not run there. Build against the Android NDK instead:
+
+```bash
+rustup target add aarch64-linux-android
+export ANDROID_NDK_HOME=$HOME/Android/Sdk/ndk/<version>
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang
+cargo build --release --target aarch64-linux-android
+```
+
+The resulting `target/aarch64-linux-android/release/waxum` runs in Termux on the device. CI builds this target in the Android workflow.
+
+A fully static musl build (`aarch64-unknown-linux-musl`) also runs on Android, but needs a musl cross toolchain.
+
 ### Dev Container
 
 A Dev Container configuration is available in `.devcontainer/devcontainer.json` for VS Code and GitHub Codespaces. It provides a preconfigured environment with the pinned Rust nightly toolchain (`nightly-2026-04-05`), the `mold` linker, debugging tools (`lldb`), and Cargo utilities (`cargo-nextest`, `cargo-watch`, `cargo-deny`).
