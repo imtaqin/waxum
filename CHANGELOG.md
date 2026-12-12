@@ -4,6 +4,13 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `WAXUM_ALLOW_PRIVATE_WEBHOOKS` - opt-in escape hatch for trusted private
+  networks: when set to `1`/`true`, webhook registration and delivery (plus
+  media-by-URL and link previews) may target LAN/private addresses. Off by
+  default, so the SSRF guard is unchanged unless the operator opts out.
+
 ### Fixed
 
 - Link preview metadata containing a literal ampersand followed by Unicode
