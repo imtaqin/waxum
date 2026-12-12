@@ -74,7 +74,7 @@ pub async fn register_webhook(
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .ok_or_else(|| ApiError::SessionNotFound(session_id.clone()))?;
 
-    crate::net_guard::validate_public_url(&request.url)
+    crate::net_guard::validate_webhook_url(&request.url)
         .await
         .map_err(ApiError::BadRequest)?;
 

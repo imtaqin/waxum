@@ -6,10 +6,12 @@ All notable changes to **waxum** will be documented in this file.
 
 ### Added
 
-- `WAXUM_ALLOW_PRIVATE_WEBHOOKS` - opt-in escape hatch for trusted private
-  networks: when set to `1`/`true`, webhook registration and delivery (plus
-  media-by-URL and link previews) may target LAN/private addresses. Off by
-  default, so the SSRF guard is unchanged unless the operator opts out.
+- `WAXUM_PRIVATE_WEBHOOK_CIDRS` - webhook-only allowlist for trusted private
+  networks (comma-separated CIDRs, e.g. `192.168.0.0/16,10.0.0.0/8`). When a
+  webhook target falls inside a listed network, registration and delivery may
+  use it; media-by-URL, link previews and cloud flows/admin calls keep the
+  strict SSRF guard. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) stay
+  blocked even with a catch-all CIDR. Off by default.
 
 ### Fixed
 
