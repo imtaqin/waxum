@@ -656,6 +656,15 @@ pub struct ActiveCallAudio {
     pub mic_tx: async_channel::Sender<Vec<i16>>,
     #[allow(dead_code)]
     pub spk_rx: async_channel::Receiver<Vec<i16>>,
+    /// Set when `accept_call` answered with `text`/`audio_url`: a background
+    /// task owns `mic_tx` and terminates the call when playback finishes.
+    /// Attaching a media socket to such a call would interleave two writers
+    /// on one mic and race two terminators, so the attach path refuses it.
+    pub playback_owned: bool,
+    /// True only for an inbound call accepted via `/calls/accept` and not yet
+    /// attached. Outbound and ring calls keep their channels alive but are
+    /// not attach targets.
+    pub attachable: bool,
 }
 
 #[derive(Clone, Debug)]

@@ -40,6 +40,9 @@ pub enum ApiError {
     #[error("Group not found: {0}")]
     GroupNotFound(String),
 
+    #[error("Call not found: {0}")]
+    CallNotFound(String),
+
     #[error("Media upload failed: {0}")]
     MediaUploadFailed(String),
 
@@ -113,6 +116,7 @@ impl IntoResponse for ApiError {
             ApiError::MessageNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
             ApiError::ContactNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
             ApiError::GroupNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
+            ApiError::CallNotFound(_) => (StatusCode::NOT_FOUND, self.to_string()),
             ApiError::MediaUploadFailed(_) => (StatusCode::INTERNAL_SERVER_ERROR, self.to_string()),
             ApiError::MediaDownloadFailed(_) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, self.to_string())

@@ -226,6 +226,7 @@ use utoipa::OpenApi;
         crate::api::web::calls::handlers::terminate_call,
         crate::api::web::calls::handlers::set_call_video_orientation,
         crate::api::web::calls::handlers::transcribe_call,
+        crate::api::web::calls::handlers::media_stream_ws,
 
         crate::api::web::status::handlers::send_status_reaction,
         crate::api::web::status::handlers::post_text_status,
