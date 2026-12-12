@@ -200,7 +200,7 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ANDROID_NDK_HOME/toolchains/ll
 cargo build --release --target aarch64-linux-android
 ```
 
-The resulting `target/aarch64-linux-android/release/waxum` runs in Termux on the device. CI builds this target in the Android workflow.
+The resulting `target/aarch64-linux-android/release/waxum` runs in Termux on the device. The Android workflow builds this target on `main` and on demand (`workflow_dispatch`).
 
 A fully static musl build (`aarch64-unknown-linux-musl`) also runs on Android, but needs a musl cross toolchain.
 
