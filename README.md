@@ -58,6 +58,7 @@ Production-grade. **230+ REST endpoints across 34 feature modules.**
 | Native MLOW codec (WA proprietary, pure Rust) | internal |
 | Peer audio recording (WAV) | `GET /sessions/{sid}/calls/{cid}/recording.wav` — local disk by default, S3-compatible object storage (AWS S3, MinIO, R2, …) when `S3_BUCKET` is set |
 | Bidirectional media WebSocket stream (audio) | `WS /sessions/{sid}/calls/media/ws?to=&kind=audio` |
+| Attach live audio to an accepted inbound call | `WS /sessions/{sid}/calls/media/ws?call_id=&kind=audio` — pass the `call_id` from the `incoming_call` webhook instead of `to`; attaching never dials; `409` if the call is already playing an automated TTS/audio answer |
 | Bidirectional media WebSocket stream (audio + video, H.264) | `WS /sessions/{sid}/calls/media/ws?to=&kind=av` — transport only, bring your own H.264 encoder/decoder (e.g. ffmpeg) on the client side |
 | Transcript of a recording (external whisper.cpp server) | `POST /sessions/{sid}/calls/{cid}/transcript` — needs `WHISPER_API_URL`; waxum stays a pure-Rust single binary, no C++/whisper.cpp is compiled in |
 

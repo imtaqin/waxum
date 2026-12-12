@@ -37,6 +37,12 @@
 //! integration test; exercising the socket itself needs a bound listener and
 //! a live WhatsApp client, which is out of scope here.
 //!
+//! The route takes exactly one of `to` (dial) or `call_id` (attach to an
+//! accepted inbound call). Both fields are optional to serde, so the
+//! "exactly one" rule lives in the handler body, past the upgrade — the
+//! tests below can only pin that each field parses on its own and that the
+//! upgrade gate is where a plain `GET` stops.
+//!
 //! # What the fleet routes can and cannot assert
 //!
 //! `GET /api/v1/voices` and `GET /api/v1/tts/preview` sit outside the session
@@ -124,6 +130,7 @@ async fn call_routes_require_a_token() {
     let unauthenticated_gets = [
         format!("/api/v1/sessions/{SESSION}/calls/CALL1/recording.wav"),
         format!("/api/v1/sessions/{SESSION}/calls/media/ws?to=628123456789"),
+        format!("/api/v1/sessions/{SESSION}/calls/media/ws?call_id=CALL1"),
         "/api/v1/voices".to_string(),
         "/api/v1/tts/preview?text=hi&voice=id-ID-ArdiNeural".to_string(),
     ];
@@ -335,11 +342,14 @@ async fn media_ws_rejects_a_request_that_is_not_an_upgrade() {
     );
 }
 
-/// `Query<MediaWsQuery>` is declared before `WebSocketUpgrade`, so a missing
-/// `to` is rejected first and never reaches either the upgrade check or the
-/// client gate.
+/// `Query<MediaWsQuery>` is declared before `WebSocketUpgrade`, so query
+/// extraction runs first. `to` and `call_id` are both optional now, so a
+/// request with neither parses and then fails the upgrade check — still a
+/// client error, but from the upgrade extractor rather than from serde. The
+/// "exactly one of `to`/`call_id`" rule lives in the handler body, past the
+/// upgrade, and is not reachable through `oneshot`.
 #[tokio::test]
-async fn media_ws_requires_the_to_query_parameter() {
+async fn media_ws_without_to_or_call_id_fails_at_the_upgrade() {
     let h = Harness::new().await;
     seed_session(&h, SESSION).await;
 
@@ -352,11 +362,41 @@ async fn media_ws_requires_the_to_query_parameter() {
     )
     .await;
 
-    assert!(
-        status.is_client_error(),
-        "a missing `to` is a client error, got {status}"
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "a plain GET fails the upgrade check, got {status}"
     );
-    assert_ne!(status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+/// `call_id` alone must satisfy query extraction — the attach path takes no
+/// `to`. Reaching `426` proves the query parsed and only the missing
+/// `OnUpgrade` extension stopped the upgrade.
+#[tokio::test]
+async fn media_ws_accepts_call_id_without_to() {
+    let h = Harness::new().await;
+    seed_session(&h, SESSION).await;
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(format!(
+            "/api/v1/sessions/{SESSION}/calls/media/ws?call_id=CALL1"
+        ))
+        .header(header::AUTHORIZATION, bearer(TEST_TOKEN))
+        .header(header::CONNECTION, "upgrade")
+        .header(header::UPGRADE, "websocket")
+        .header(header::SEC_WEBSOCKET_VERSION, "13")
+        .header(header::SEC_WEBSOCKET_KEY, "dGhlIHNhbXBsZSBub25jZQ==")
+        .body(Body::empty())
+        .expect("build request");
+
+    let (status, _) = call(&h.app, req).await;
+
+    assert_eq!(
+        status,
+        StatusCode::UPGRADE_REQUIRED,
+        "`call_id` without `to` must pass query extraction, got {status}"
+    );
 }
 
 /// A well-formed handshake gets past every header check in `WebSocketUpgrade`
