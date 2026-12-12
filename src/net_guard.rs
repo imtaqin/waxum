@@ -31,6 +31,31 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use once_cell::sync::Lazy;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
+/// Opt-in escape hatch for trusted private networks (homelab deployments):
+/// `WAXUM_ALLOW_PRIVATE_WEBHOOKS=1` lets webhook/media URLs target LAN hosts.
+/// Off by default - SSRF protection stays on unless the operator opts out.
+pub fn allow_private_targets() -> bool {
+    static ALLOW: Lazy<bool> = Lazy::new(|| {
+        allow_private_from_env(
+            std::env::var("WAXUM_ALLOW_PRIVATE_WEBHOOKS")
+                .ok()
+                .as_deref(),
+        )
+    });
+    *ALLOW
+}
+
+fn allow_private_from_env(value: Option<&str>) -> bool {
+    value
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
+        .unwrap_or(false)
+}
+
 /// Validates `raw_url`'s scheme and resolves its host, rejecting anything
 /// that isn't a publicly-routable `http`/`https` target. Intended for
 /// eager validation (e.g. at webhook registration); does not by itself
@@ -46,6 +71,10 @@ pub async fn validate_public_url(raw_url: &str) -> Result<url::Url, String> {
                 "unsupported URL scheme '{other}', only http/https are allowed"
             ))
         }
+    }
+
+    if allow_private_targets() {
+        return Ok(url);
     }
 
     let host = url
@@ -99,12 +128,14 @@ impl Resolve for SsrfSafeResolver {
                 )));
             }
 
-            for addr in &addrs {
-                if !is_globally_routable(addr.ip()) {
-                    return Err(resolve_error(format!(
-                        "refusing to connect: '{host}' resolves to non-public address {}",
-                        addr.ip()
-                    )));
+            if !allow_private_targets() {
+                for addr in &addrs {
+                    if !is_globally_routable(addr.ip()) {
+                        return Err(resolve_error(format!(
+                            "refusing to connect: '{host}' resolves to non-public address {}",
+                            addr.ip()
+                        )));
+                    }
                 }
             }
 
