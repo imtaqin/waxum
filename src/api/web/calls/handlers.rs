@@ -445,9 +445,15 @@ pub async fn ring_call(
     let call_id = handle.call_id().to_string();
     let handle_arc = Arc::new(handle);
     state.active_calls().insert(call_id.clone(), handle_arc);
-    state
-        .call_audio_channels()
-        .insert(call_id.clone(), ActiveCallAudio { mic_tx, spk_rx });
+    state.call_audio_channels().insert(
+        call_id.clone(),
+        ActiveCallAudio {
+            mic_tx,
+            spk_rx,
+            playback_owned: false,
+            attachable: false,
+        },
+    );
 
     Ok(Json(RingCallResponse {
         call_id,
@@ -518,7 +524,15 @@ pub async fn accept_call(
         .await
         .map_err(|e| ApiError::Internal(format!("accept failed: {e}")))?;
 
-    let call_id = handle.call_id().to_string();
+    let call_id = request.call_id.clone();
+    if handle.call_id() != call_id.as_str() {
+        tracing::warn!(
+            target: "waxum::call_audio",
+            offer_call_id = %call_id,
+            handle_call_id = %handle.call_id(),
+            "accepted call handle id differs from the offer call_id; keying by the offer id"
+        );
+    }
     let handle_arc = Arc::new(handle);
     state
         .active_calls()
@@ -528,6 +542,8 @@ pub async fn accept_call(
         ActiveCallAudio {
             mic_tx: mic_tx.clone(),
             spk_rx,
+            playback_owned: payload_pcm.is_some(),
+            attachable: true,
         },
     );
 
@@ -1066,36 +1082,179 @@ fn get_client(state: &AppState, session_id: &str) -> Result<Arc<whatsapp_rust::C
 
 #[derive(Debug, Deserialize)]
 pub struct MediaWsQuery {
-    pub to: String,
+    /// Dial this recipient and stream the new outbound call. Mutually
+    /// exclusive with `call_id`.
+    #[serde(default)]
+    pub to: Option<String>,
+    /// Attach to an already-accepted inbound call instead of dialing.
+    /// Mutually exclusive with `to`.
+    #[serde(default)]
+    pub call_id: Option<String>,
     #[serde(default)]
     pub kind: Option<String>,
 }
 
+#[derive(Debug)]
+enum MediaWsTarget<'a> {
+    Dial(&'a str),
+    Attach(&'a str),
+}
+
+impl MediaWsQuery {
+    fn resolve(&self) -> Result<(MediaWsTarget<'_>, bool), ApiError> {
+        let with_video = match self.kind.as_deref().unwrap_or("audio") {
+            "audio" => false,
+            "av" => true,
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "kind must be 'audio' or 'av' (audio+video)".into(),
+                ));
+            }
+        };
+
+        let target = match (self.to.as_deref(), self.call_id.as_deref()) {
+            (Some(to), None) => MediaWsTarget::Dial(to),
+            (None, Some(call_id)) => MediaWsTarget::Attach(call_id),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    "pass exactly one of `to` (dial) or `call_id` (attach)".into(),
+                ));
+            }
+        };
+
+        if with_video && matches!(&target, MediaWsTarget::Attach(_)) {
+            return Err(ApiError::BadRequest(
+                "kind=av is not supported when attaching with `call_id`".into(),
+            ));
+        }
+
+        Ok((target, with_video))
+    }
+}
+
+/// Bidirectional call media over a WebSocket. Pass exactly one of:
+///
+/// - `to` — dial that recipient and stream the new outbound call.
+/// - `call_id` — attach to an already-accepted inbound call (the id from the
+///   `incoming_call` webhook that was posted to `/calls/accept`). Attaching
+///   never dials. Unknown, outbound/ring, unaccepted or already-attached
+///   calls are `404`; a call playing an automated TTS/audio answer is `409`.
+///
+/// The first text frame is `call_started`, followed by raw
+/// `pcm_s16le_mono_16khz` frames both ways. The dial path's frame is
+/// unchanged; the attach path adds `direction: "inbound"`. Closing the
+/// socket terminates the call.
+#[utoipa::path(
+    get,
+    security(("bearer_auth" = [])),
+    path = "/api/v1/sessions/{session_id}/calls/media/ws",
+    tag = "calls",
+    params(
+        ("session_id" = String, Path, description = "Session ID"),
+        ("to" = Option<String>, Query, description = "Recipient to dial. Mutually exclusive with `call_id`"),
+        ("call_id" = Option<String>, Query, description = "Accepted inbound call to attach to. Mutually exclusive with `to`"),
+        ("kind" = Option<String>, Query, description = "`audio` (default) or `av`; `av` only when dialing")
+    ),
+    responses(
+        (status = 101, description = "WebSocket upgraded; first text frame is `call_started`"),
+        (status = 400, description = "Both or neither of `to`/`call_id`, invalid recipient, or bad `kind`"),
+        (status = 404, description = "`call_id` is unknown, outbound/ring, not accepted, or already attached"),
+        (status = 409, description = "Accepted inbound call is already playing an automated TTS/audio answer"),
+        (status = 503, description = "Not connected")
+    )
+)]
 pub async fn media_stream_ws(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
     Query(q): Query<MediaWsQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<AxumResponse, ApiError> {
+    let (target, with_video) = q.resolve()?;
     let client = get_client(&state, &session_id)?;
-    let to = resolve_call_recipient(client.clone(), parse_jid(&q.to)?).await;
-    let kind = q.kind.as_deref().unwrap_or("audio").to_string();
-    let with_video = match kind.as_str() {
-        "audio" => false,
-        "av" => true,
-        _ => {
-            return Err(ApiError::BadRequest(
-                "kind must be 'audio' or 'av' (audio+video)".into(),
-            ));
-        }
-    };
 
-    Ok(ws.on_upgrade(move |socket| async move {
-        if let Err(e) = drive_media_socket(state, session_id, client, to, socket, with_video).await
-        {
-            tracing::warn!("media ws terminated: {e}");
+    match target {
+        MediaWsTarget::Dial(to) => {
+            let to = resolve_call_recipient(client.clone(), parse_jid(to)?).await;
+            Ok(ws.on_upgrade(move |socket| async move {
+                if let Err(e) =
+                    drive_media_socket(state, session_id, client, to, socket, with_video).await
+                {
+                    tracing::warn!("media ws terminated: {e}");
+                }
+            }))
         }
-    }))
+        MediaWsTarget::Attach(call_id) => {
+            let call_id = call_id.to_string();
+            let handle = state
+                .active_calls()
+                .get(&call_id)
+                .map(|e| e.value().clone())
+                .ok_or_else(|| ApiError::CallNotFound(format!("call {call_id} is not active")))?;
+            let audio = take_attachable_audio(state.call_audio_channels(), &call_id)?;
+            Ok(ws.on_upgrade(move |socket| async move {
+                if let Err(e) =
+                    attach_media_socket(state, session_id, call_id, handle, audio, socket).await
+                {
+                    tracing::warn!("media ws attach terminated: {e}");
+                }
+            }))
+        }
+    }
+}
+
+fn take_attachable_audio(
+    channels: &dashmap::DashMap<String, ActiveCallAudio>,
+    call_id: &str,
+) -> Result<ActiveCallAudio, ApiError> {
+    {
+        let entry = channels.get(call_id).ok_or_else(|| {
+            ApiError::CallNotFound(format!(
+                "call {call_id} has no attachable audio — unknown, not accepted, or already attached"
+            ))
+        })?;
+        if !entry.attachable {
+            return Err(ApiError::CallNotFound(format!(
+                "call {call_id} is not an accepted inbound call"
+            )));
+        }
+        if entry.playback_owned {
+            return Err(ApiError::Conflict(format!(
+                "call {call_id} is playing a one-shot TTS/audio answer; attach is not available for it"
+            )));
+        }
+    }
+
+    channels.remove(call_id).map(|(_, v)| v).ok_or_else(|| {
+        ApiError::CallNotFound(format!(
+            "call {call_id} has no attachable audio — unknown, not accepted, or already attached"
+        ))
+    })
+}
+
+/// Stream an already-accepted inbound call over `socket`. The call's audio
+/// channels were taken out of `call_audio_channels` by the caller, so this
+/// never dials and never re-attaches.
+async fn attach_media_socket(
+    state: AppState,
+    session_id: String,
+    call_id: String,
+    handle: Arc<whatsapp_rust::voip::CallHandle>,
+    audio: ActiveCallAudio,
+    socket: WebSocket,
+) -> anyhow::Result<()> {
+    drive_socket(
+        state,
+        session_id,
+        call_id,
+        None,
+        Some("inbound"),
+        handle,
+        audio.mic_tx,
+        audio.spk_rx,
+        None,
+        socket,
+    )
+    .await
 }
 
 /// Tag byte prefixing every binary WS media frame, so audio and video can
@@ -1114,8 +1273,6 @@ async fn drive_media_socket(
     socket: WebSocket,
     with_video: bool,
 ) -> anyhow::Result<()> {
-    let (mut sink, mut stream) = socket.split();
-
     let (mic_tx, mic_rx) = async_channel::bounded::<Vec<i16>>(64);
     let (spk_tx, spk_rx) = async_channel::bounded::<Vec<i16>>(64);
 
@@ -1145,14 +1302,37 @@ async fn drive_media_socket(
         ActiveCallAudio {
             mic_tx: mic_tx.clone(),
             spk_rx: spk_rx.clone(),
+            playback_owned: false,
+            attachable: false,
         },
     );
 
-    let sess_meta = serde_json::json!({
+    drive_socket(
+        state,
+        session_id,
+        call_id,
+        Some(to),
+        None,
+        handle_arc,
+        mic_tx,
+        spk_rx,
+        video_channels,
+        socket,
+    )
+    .await
+}
+
+fn call_started_frame(
+    call_id: &str,
+    session_id: &str,
+    to: Option<&Jid>,
+    direction: Option<&'static str>,
+    with_video: bool,
+) -> serde_json::Value {
+    let mut frame = serde_json::json!({
         "type": "call_started",
         "call_id": call_id,
         "session_id": session_id,
-        "to": to.to_string(),
         "sample_rate": whatsapp_rust::voip::audio::WA_SAMPLE_RATE,
         "frame_samples": whatsapp_rust::voip::audio::WA_FRAME_SAMPLES,
         "encoding": "pcm_s16le_mono_16khz",
@@ -1160,9 +1340,41 @@ async fn drive_media_socket(
         "video_encoding": if with_video { Some("h264_annexb") } else { None },
         "frame_format": if with_video { "tagged" } else { "raw_pcm" },
     });
-    let _ = sink
-        .send(WsMessage::Text(sess_meta.to_string().into()))
-        .await;
+    if let Some(to) = to {
+        frame["to"] = serde_json::json!(to.to_string());
+    }
+    if let Some(direction) = direction {
+        frame["direction"] = serde_json::json!(direction);
+    }
+    frame
+}
+
+/// Pump one call's audio (and optional video) over `socket` until either side
+/// closes, then terminate the call. Shared by the dial path and the attach
+/// path so both speak the same wire format.
+#[allow(clippy::too_many_arguments)]
+async fn drive_socket(
+    state: AppState,
+    session_id: String,
+    call_id: String,
+    to: Option<Jid>,
+    direction: Option<&'static str>,
+    handle_arc: Arc<whatsapp_rust::voip::CallHandle>,
+    mic_tx: async_channel::Sender<Vec<i16>>,
+    spk_rx: async_channel::Receiver<Vec<i16>>,
+    video_channels: Option<(
+        async_channel::Sender<Vec<u8>>,
+        async_channel::Receiver<Vec<u8>>,
+        async_channel::Sender<wacore::voip::VideoFrame>,
+        async_channel::Receiver<wacore::voip::VideoFrame>,
+    )>,
+    socket: WebSocket,
+) -> anyhow::Result<()> {
+    let (mut sink, mut stream) = socket.split();
+    let with_video = video_channels.is_some();
+
+    let frame = call_started_frame(&call_id, &session_id, to.as_ref(), direction, with_video);
+    let _ = sink.send(WsMessage::Text(frame.to_string().into())).await;
 
     let video_out_rx = video_channels.as_ref().map(|(_, _, _, rx)| rx.clone());
     let video_in_tx = video_channels.as_ref().map(|(tx, _, _, _)| tx.clone());
@@ -1369,4 +1581,137 @@ fn voices_response(voices: Vec<VoiceEntry>) -> Result<AxumResponse, ApiError> {
         .header("cache-control", "public, max-age=3600")
         .body(axum::body::Body::from(body))
         .map_err(|e| ApiError::Internal(format!("response build: {e}")))
+}
+
+#[cfg(test)]
+mod media_ws_tests {
+    use super::*;
+
+    fn query(to: Option<&str>, call_id: Option<&str>, kind: Option<&str>) -> MediaWsQuery {
+        MediaWsQuery {
+            to: to.map(str::to_owned),
+            call_id: call_id.map(str::to_owned),
+            kind: kind.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn media_ws_requires_exactly_one_target() {
+        for q in [query(None, None, None), query(Some("x"), Some("y"), None)] {
+            assert!(matches!(q.resolve(), Err(ApiError::BadRequest(_))));
+        }
+    }
+
+    #[test]
+    fn media_ws_accepts_exactly_one_target() {
+        let dial = query(Some("x"), None, Some("audio"));
+        let (target, with_video) = dial.resolve().unwrap();
+        assert!(matches!(target, MediaWsTarget::Dial("x")));
+        assert!(!with_video);
+
+        let attach = query(None, Some("y"), None);
+        let (target, with_video) = attach.resolve().unwrap();
+        assert!(matches!(target, MediaWsTarget::Attach("y")));
+        assert!(!with_video);
+    }
+
+    #[test]
+    fn media_ws_rejects_av_attach() {
+        assert!(matches!(
+            query(None, Some("y"), Some("av")).resolve(),
+            Err(ApiError::BadRequest(_))
+        ));
+    }
+
+    #[test]
+    fn media_ws_rejects_unknown_kind() {
+        assert!(matches!(
+            query(Some("x"), None, Some("opus")).resolve(),
+            Err(ApiError::BadRequest(_))
+        ));
+    }
+
+    fn audio(attachable: bool, playback_owned: bool) -> ActiveCallAudio {
+        let (_mic_rx, _spk_tx, mic_tx, spk_rx) = make_dummy_audio();
+        ActiveCallAudio {
+            mic_tx,
+            spk_rx,
+            playback_owned,
+            attachable,
+        }
+    }
+
+    #[test]
+    fn take_attachable_rejects_unknown_and_unattachable_calls() {
+        let channels = dashmap::DashMap::new();
+
+        assert!(matches!(
+            take_attachable_audio(&channels, "missing"),
+            Err(ApiError::CallNotFound(_))
+        ));
+
+        channels.insert("outbound".to_string(), audio(false, false));
+        assert!(matches!(
+            take_attachable_audio(&channels, "outbound"),
+            Err(ApiError::CallNotFound(_))
+        ));
+        assert!(
+            channels.contains_key("outbound"),
+            "a refused attach must leave the call's channels in place"
+        );
+    }
+
+    #[test]
+    fn take_attachable_refuses_playback_owned_without_consuming() {
+        let channels = dashmap::DashMap::new();
+        channels.insert("tts".to_string(), audio(true, true));
+
+        assert!(matches!(
+            take_attachable_audio(&channels, "tts"),
+            Err(ApiError::Conflict(_))
+        ));
+        assert!(
+            channels.contains_key("tts"),
+            "the background playback task still owns the mic"
+        );
+    }
+
+    #[test]
+    fn take_attachable_consumes_accepted_inbound_once() {
+        let channels = dashmap::DashMap::new();
+        channels.insert("inbound".to_string(), audio(true, false));
+
+        let taken = take_attachable_audio(&channels, "inbound").expect("first attach wins");
+        assert!(!taken.playback_owned);
+        assert!(!channels.contains_key("inbound"));
+
+        assert!(matches!(
+            take_attachable_audio(&channels, "inbound"),
+            Err(ApiError::CallNotFound(_))
+        ));
+    }
+
+    #[test]
+    fn call_started_frame_keeps_the_outbound_wire_shape() {
+        let to: Jid = "628123456789@s.whatsapp.net".parse().unwrap();
+
+        let frame = call_started_frame("CALL1", "S1", Some(&to), None, false);
+
+        assert_eq!(frame["type"], serde_json::json!("call_started"));
+        assert_eq!(frame["to"], serde_json::json!(to.to_string()));
+        assert!(
+            frame.get("direction").is_none(),
+            "outbound frame must not grow a direction field"
+        );
+        assert_eq!(frame["video"], serde_json::json!(false));
+        assert_eq!(frame["frame_format"], serde_json::json!("raw_pcm"));
+    }
+
+    #[test]
+    fn call_started_frame_marks_inbound_attach() {
+        let frame = call_started_frame("CALL1", "S1", None, Some("inbound"), false);
+
+        assert_eq!(frame["direction"], serde_json::json!("inbound"));
+        assert!(frame.get("to").is_none(), "attach never dials, so no `to`");
+    }
 }
