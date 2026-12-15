@@ -271,6 +271,16 @@ pub(super) async fn handle_event(
         }
         Event::IncomingCall(call) => {
             use wacore::types::call::CallAction;
+            let notify = |action: &str| {
+                crate::api::web::calls::events::publish(
+                    &runtime,
+                    session_id,
+                    &call.from.to_string(),
+                    call.action.call_id(),
+                    action,
+                    call.timestamp.map(|t| t.as_secs()),
+                );
+            };
             let call_id = call.action.call_id().to_string();
             match &call.action {
                 CallAction::Offer { .. } if auto_reject_incoming_calls() => {
@@ -285,17 +295,37 @@ pub(super) async fn handle_event(
                 }
                 CallAction::Offer { .. } if !call_id.is_empty() && !call.offline => {
                     state.incoming_calls().insert(call_id, *call.clone());
+                    notify("Offer");
                 }
-                CallAction::Accept { .. }
-                | CallAction::Reject { .. }
-                | CallAction::Terminate { .. } => {
+                CallAction::Reject {
+                    reason: Some(reason),
+                    ..
+                } if matches!(reason.as_str(), "busy" | "enc") => {}
+                CallAction::Accept { .. } => {
                     state.incoming_calls().remove(&call_id);
+                    notify("Accept");
+                }
+                CallAction::Reject { .. } => {
+                    state.incoming_calls().remove(&call_id);
+                    notify("Reject");
+                }
+                CallAction::Terminate { .. } => {
+                    state.incoming_calls().remove(&call_id);
+                    notify("Terminate");
                 }
                 _ => {}
             }
         }
         Event::MissedCall(missed) => {
             state.incoming_calls().remove(&missed.call_id);
+            crate::api::web::calls::events::publish(
+                &runtime,
+                session_id,
+                &missed.from.to_string(),
+                &missed.call_id,
+                "Timeout",
+                None,
+            );
         }
         _ => {}
     }

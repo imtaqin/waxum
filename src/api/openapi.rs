@@ -218,6 +218,7 @@ use utoipa::OpenApi;
         crate::api::web::blocking::handlers::unblock_contact,
         crate::api::web::blocking::handlers::is_blocked,
 
+        crate::api::web::calls::events::call_events,
         crate::api::web::calls::handlers::reject_call,
         crate::api::web::calls::handlers::ring_call,
         crate::api::web::calls::handlers::tts_call,

@@ -128,6 +128,7 @@ async fn call_routes_require_a_token() {
     }
 
     let unauthenticated_gets = [
+        format!("/api/v1/sessions/{SESSION}/calls/events"),
         format!("/api/v1/sessions/{SESSION}/calls/CALL1/recording.wav"),
         format!("/api/v1/sessions/{SESSION}/calls/media/ws?to=628123456789"),
         format!("/api/v1/sessions/{SESSION}/calls/media/ws?call_id=CALL1"),
@@ -604,4 +605,18 @@ fn fake_wav() -> Vec<u8> {
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&0u32.to_le_bytes());
     wav
+}
+
+#[tokio::test]
+async fn call_events_require_a_live_session_and_advertise_support() {
+    let h = Harness::new().await;
+    let path = format!("/api/v1/sessions/{SESSION}/calls/events");
+    let (status, _) = call(&h.app, req_get(&path, Some(TEST_TOKEN))).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+
+    seed_session(&h, SESSION).await;
+    let path = format!("/api/v1/sessions/{SESSION}/webhooks");
+    let (status, headers, _) = call_bytes(&h.app, req_get(&path, Some(TEST_TOKEN))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["x-waxum-lab"], "sse");
 }

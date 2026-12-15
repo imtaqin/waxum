@@ -28,7 +28,7 @@ use crate::state::AppState;
 pub async fn list_webhooks(
     State(state): State<AppState>,
     Path(session_id): Path<String>,
-) -> Result<Json<WebhookListResponse>, ApiError> {
+) -> Result<impl axum::response::IntoResponse, ApiError> {
     let _ = state
         .session_manager()
         .get_session(&session_id)
@@ -43,7 +43,9 @@ pub async fn list_webhooks(
         .collect();
     let count = webhooks.len();
 
-    Ok(Json(WebhookListResponse { webhooks, count }))
+    // Let clients discover live call events without creating a webhook.
+    let body = Json(WebhookListResponse { webhooks, count });
+    Ok(([("x-waxum-lab", "sse")], body))
 }
 
 #[utoipa::path(

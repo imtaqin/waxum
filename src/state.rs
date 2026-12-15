@@ -168,6 +168,9 @@ pub struct SessionState {
 
     pub event_tx: broadcast::Sender<String>,
 
+    /// Session-local, live-only signaling. Never carries messages or media.
+    pub(crate) call_events: broadcast::Sender<String>,
+
     #[allow(dead_code)]
     pub storage_path: String,
 
@@ -311,6 +314,7 @@ impl SessionState {
             passkey: RwLock::new(PasskeyStateResponse::none()),
             status: RwLock::new(SessionStatus::Disconnected),
             event_tx,
+            call_events: broadcast::channel(64).0,
             storage_path,
             logout_history: RwLock::new(Vec::new()),
             pair_state: RwLock::new(PairState::default()),

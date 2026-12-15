@@ -13,6 +13,7 @@ pub fn api_routes() -> Router<AppState> {
 
 pub fn session_routes() -> Router<AppState> {
     Router::new()
+        .route("/{session_id}/calls/events", get(super::events::call_events))
         .route("/{session_id}/calls/reject", post(handlers::reject_call))
         .route("/{session_id}/calls/ring", post(handlers::ring_call))
         .route("/{session_id}/calls/tts", post(handlers::tts_call))
