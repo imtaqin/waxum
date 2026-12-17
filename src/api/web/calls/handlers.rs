@@ -1233,7 +1233,9 @@ fn take_attachable_audio(
 
 /// Stream an already-accepted inbound call over `socket`. The call's audio
 /// channels were taken out of `call_audio_channels` by the caller, so this
-/// never dials and never re-attaches.
+/// never dials and never re-attaches. Peer audio that queued up between
+/// accept and attach is dropped first, so the stream starts live instead of
+/// trailing by the backlog for the rest of the call.
 async fn attach_media_socket(
     state: AppState,
     session_id: String,
@@ -1242,6 +1244,7 @@ async fn attach_media_socket(
     audio: ActiveCallAudio,
     socket: WebSocket,
 ) -> anyhow::Result<()> {
+    while audio.spk_rx.try_recv().is_ok() {}
     drive_socket(
         state,
         session_id,
@@ -1349,6 +1352,15 @@ fn call_started_frame(
     frame
 }
 
+/// Video side of a call socket: peer frames to the socket (`Sender`,
+/// `Receiver`), then socket frames to the peer.
+type VideoChannels = (
+    async_channel::Sender<Vec<u8>>,
+    async_channel::Receiver<Vec<u8>>,
+    async_channel::Sender<wacore::voip::VideoFrame>,
+    async_channel::Receiver<wacore::voip::VideoFrame>,
+);
+
 /// Pump one call's audio (and optional video) over `socket` until either side
 /// closes, then terminate the call. Shared by the dial path and the attach
 /// path so both speak the same wire format.
@@ -1362,12 +1374,7 @@ async fn drive_socket(
     handle_arc: Arc<whatsapp_rust::voip::CallHandle>,
     mic_tx: async_channel::Sender<Vec<i16>>,
     spk_rx: async_channel::Receiver<Vec<i16>>,
-    video_channels: Option<(
-        async_channel::Sender<Vec<u8>>,
-        async_channel::Receiver<Vec<u8>>,
-        async_channel::Sender<wacore::voip::VideoFrame>,
-        async_channel::Receiver<wacore::voip::VideoFrame>,
-    )>,
+    video_channels: Option<VideoChannels>,
     socket: WebSocket,
 ) -> anyhow::Result<()> {
     let (mut sink, mut stream) = socket.split();
