@@ -133,12 +133,14 @@ fn webhook_retry_delay(attempt: usize) -> Duration {
 /// drain — we observed ~600 threads on a 0 % CPU idle process. A shared
 /// client with explicit timeouts keeps each task bounded to ~10 s.
 ///
-/// `dns_resolver` is [`crate::net_guard::SsrfSafeResolver`]: registration
+/// `dns_resolver` is [`crate::net_guard::WebhookSafeResolver`]: registration
 /// already rejects a webhook URL that resolves to a private/internal
-/// address (`net_guard::validate_public_url`), but that check happens once,
+/// address (`net_guard::validate_webhook_url`), but that check happens once,
 /// up front. This resolver repeats it on every actual delivery — including
 /// redirect hops, which re-resolve their target host — so a URL that only
 /// *later* gets DNS-rebound to an internal target still can't be reached.
+/// It is the webhook-specific resolver: `WAXUM_PRIVATE_WEBHOOK_CIDRS` only
+/// widens this client, never the shared one used for media/link previews.
 fn webhook_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -147,7 +149,7 @@ fn webhook_client() -> &'static reqwest::Client {
             .connect_timeout(Duration::from_secs(5))
             .pool_idle_timeout(Duration::from_secs(90))
             .pool_max_idle_per_host(16)
-            .dns_resolver(std::sync::Arc::new(crate::net_guard::SsrfSafeResolver))
+            .dns_resolver(std::sync::Arc::new(crate::net_guard::WebhookSafeResolver))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())
     })
