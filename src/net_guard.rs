@@ -419,15 +419,12 @@ mod tests {
         let lan = Cidr::parse("192.168.0.0/16").unwrap();
         assert!(lan.contains("192.168.15.188".parse().unwrap()));
         assert!(!lan.contains("10.0.0.1".parse().unwrap()));
-        // IPv4-mapped IPv6 matches the IPv4 network.
         assert!(lan.contains("::ffff:192.168.1.1".parse().unwrap()));
-        // A /0 network matches everything of its family.
         let all4 = Cidr::parse("0.0.0.0/0").unwrap();
         assert!(all4.contains("8.8.8.8".parse().unwrap()));
         assert!(!all4.contains("2001:db8::1".parse().unwrap()));
         let all6 = Cidr::parse("::/0").unwrap();
         assert!(all6.contains("2001:db8::1".parse().unwrap()));
-        // Prefix 0 must not overflow the mask shift.
         assert_eq!(all4.prefix, 0);
     }
 
@@ -449,7 +446,6 @@ mod tests {
             "metadata is outside the allowlist"
         );
 
-        // Even a catch-all allowlist never reaches link-local metadata.
         let allow_all = cidrs("0.0.0.0/0,::/0");
         assert!(!target_allowed(metadata, &allow_all));
         assert!(!target_allowed(v6_metadata, &allow_all));
@@ -470,7 +466,6 @@ mod tests {
 
     #[tokio::test]
     async fn webhook_url_validation_uses_the_allowlist() {
-        // No DNS needed: IP literals resolve to themselves.
         assert!(validate_url("http://127.0.0.1:8080/hook", &[])
             .await
             .is_err());
