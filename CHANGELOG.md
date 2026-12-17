@@ -12,6 +12,9 @@ All notable changes to **waxum** will be documented in this file.
   use it; media-by-URL, link previews and cloud flows/admin calls keep the
   strict SSRF guard. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) stay
   blocked even with a catch-all CIDR. Off by default.
+- Android build support: `README` instructions for `aarch64-linux-android`
+  (Android NDK) and an `Android` CI workflow that builds and uploads the
+  binary.
 
 ### Fixed
 
