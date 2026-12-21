@@ -4,8 +4,27 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-17
+
 ### Added
 
+- `GET /api/v1/sessions/{id}/bridge/ws` - a WebSocket messaging bridge for
+  agents whose WhatsApp channel dials a `bridge_url` (PicoClaw and compatible
+  clients). Inbound messages arrive as `{"type":"message","from","chat",
+  "content","id","from_name"}` frames and `{"type":"message","to","content"}`
+  frames are sent as text. This route alone also accepts the bearer token as
+  a `token` query parameter, because such clients cannot set headers (#222).
+- Message webhooks now name the message a reaction, edit or delete applies
+  to: `reacted_message_id`, `edited_message_id` and `revoked_message_id`. An
+  edit has `message_type: "edit"` and carries the new text, caption and media;
+  a delete-for-everyone has `message_type: "revoke"`.
+  `delete_message_for_me_update` now carries `chat_jid`, `message_id`,
+  `participant_jid`, `from_me` and `delete_media` instead of an empty object
+  (#221).
+- Console: new layout with a side navigation, a light/dark theme switch and
+  restyled overview, session and sign-in pages.
+- `GET /api/v1/sessions/{id}/calls/media/ws` can attach to an accepted inbound
+  call by `call_id`, so audio can be sent to and received from it.
 - `WAXUM_PRIVATE_WEBHOOK_CIDRS` - webhook-only allowlist for trusted private
   networks (comma-separated CIDRs, e.g. `192.168.0.0/16,10.0.0.0/8`). When a
   webhook target falls inside a listed network, registration and delivery may
@@ -18,6 +37,10 @@ All notable changes to **waxum** will be documented in this file.
 
 ### Fixed
 
+- A session could stay `waiting_for_qr` in the database although it was logged
+  in, when the client dropped the `Connected` event during the pairing burst.
+  The stored status is now reconciled with the live client, the event mailbox
+  holds 4096 events instead of 256, and dropped events are logged.
 - Link preview metadata containing a literal ampersand followed by Unicode
   text no longer panics when the entity scan limit splits a UTF-8 character.
 
