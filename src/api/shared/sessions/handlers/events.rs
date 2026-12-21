@@ -18,6 +18,17 @@ pub(super) fn auto_reject_incoming_calls() -> bool {
     })
 }
 
+/// Whether a `LoggedOut` means the login on disk has to go.
+///
+/// A logout on a session that was running is kept once, since an unstable
+/// upstream can flap. A logout before the client ever logged in is WhatsApp
+/// refusing the stored login outright: keeping it left the session
+/// impossible to connect again, each attempt refused the same way and no QR
+/// ever offered.
+fn logout_ends_stored_login(refused_at_connect: bool, repeated: bool) -> bool {
+    refused_at_connect || repeated
+}
+
 pub(super) async fn handle_event(
     event: std::sync::Arc<wacore::types::events::Event>,
     state: &AppState,
@@ -223,8 +234,10 @@ pub(super) async fn handle_event(
                 return;
             }
 
-            let should_purge = runtime.record_logout_and_should_purge();
-            if !should_purge {
+            let refused_at_connect = !runtime.login_seen();
+            let connect_requested = runtime.take_connect_requested();
+            let repeated = runtime.record_logout_and_should_purge();
+            if !logout_ends_stored_login(refused_at_connect, repeated) {
                 tracing::warn!(
                     "Session {}: Logged out: {:?} — keeping storage (transient flap)",
                     session_id,
@@ -234,11 +247,20 @@ pub(super) async fn handle_event(
             }
 
             tracing::warn!(
-                "Session {}: Logged out: {:?} — repeated, so the stored login is no longer valid; unlinking (session and its data are kept)",
-                session_id,
-                logged_out.reason
+                session_id = %session_id,
+                reason = ?logged_out.reason,
+                refused_at_connect,
+                "logged out and the stored login is no longer valid; unlinking (session and its data are kept)"
             );
-            unlink_session(state, session_id).await;
+            let login_removed = unlink_session(state, session_id).await;
+            if refused_at_connect && connect_requested && login_removed {
+                tracing::info!(
+                    session_id = %session_id,
+                    "reconnecting for a new QR after the stored login was refused"
+                );
+                runtime.set_status(SessionStatus::Connecting);
+                spawn_connect(state.clone(), session_id.to_string(), None);
+            }
         }
         Event::IncomingCall(call) => {
             use wacore::types::call::CallAction;
@@ -2105,5 +2127,39 @@ mod tests {
         let result = unzip_directory(dst_path.to_str().unwrap(), &buf.into_inner());
         let err = result.expect_err("per-entry uncompressed size limit must be enforced");
         assert!(err.to_string().contains("per-file"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod logout_tests {
+    use super::logout_ends_stored_login;
+    use crate::state::SessionState;
+
+    #[test]
+    fn a_login_refused_at_connect_is_dropped_on_the_first_logout() {
+        assert!(logout_ends_stored_login(true, false));
+    }
+
+    #[test]
+    fn a_running_session_keeps_its_login_through_one_logout() {
+        assert!(!logout_ends_stored_login(false, false));
+        assert!(logout_ends_stored_login(false, true));
+    }
+
+    #[test]
+    fn the_connect_request_marker_is_consumed_once() {
+        let runtime = SessionState::new("/tmp/s".to_string());
+        assert!(!runtime.take_connect_requested());
+        runtime.mark_connect_requested();
+        assert!(runtime.take_connect_requested());
+        assert!(!runtime.take_connect_requested());
+    }
+
+    #[test]
+    fn a_new_runtime_has_not_seen_a_login() {
+        let runtime = SessionState::new("/tmp/s".to_string());
+        assert!(!runtime.login_seen());
+        runtime.set_login_seen(true);
+        assert!(runtime.login_seen());
     }
 }

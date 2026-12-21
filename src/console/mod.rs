@@ -42,6 +42,35 @@ const TPL_OVERVIEW_BODY: &str = include_str!("templates/overview_body.hbs");
 const TPL_LOGIN: &str = include_str!("templates/login.hbs");
 const TPL_SESSION: &str = include_str!("templates/session.hbs");
 const TPL_SIDENAV: &str = include_str!("templates/sidenav.hbs");
+const TPL_TOPBAR: &str = include_str!("templates/topbar.hbs");
+
+/// Illustrations the console pages use, by file name. They are traced
+/// vector art, served from `/assets/art/{name}` and referenced only from
+/// the stylesheet, so a page refresh never re-requests them.
+pub const ART: &[(&str, &str)] = &[
+    ("login-hero.svg", include_str!("assets/art/login-hero.svg")),
+    (
+        "overview-hero.svg",
+        include_str!("assets/art/overview-hero.svg"),
+    ),
+    ("empty.svg", include_str!("assets/art/empty.svg")),
+    (
+        "spot-connected.svg",
+        include_str!("assets/art/spot-connected.svg"),
+    ),
+    (
+        "spot-pairing.svg",
+        include_str!("assets/art/spot-pairing.svg"),
+    ),
+    (
+        "spot-disconnected.svg",
+        include_str!("assets/art/spot-disconnected.svg"),
+    ),
+    (
+        "spot-webhooks.svg",
+        include_str!("assets/art/spot-webhooks.svg"),
+    ),
+];
 
 /// Global Handlebars registry. Compiled once at process start. Templates
 /// are baked into the binary via `include_str!`, so a corrupt template
@@ -57,6 +86,7 @@ pub static HBS: Lazy<Handlebars<'static>> = Lazy::new(|| {
     h.register_template_string("login", TPL_LOGIN).unwrap();
     h.register_template_string("session", TPL_SESSION).unwrap();
     h.register_template_string("sidenav", TPL_SIDENAV).unwrap();
+    h.register_template_string("topbar", TPL_TOPBAR).unwrap();
     h
 });
 
@@ -117,6 +147,7 @@ pub fn console_router() -> Router<AppState> {
         .route("/assets/console.css", get(handlers::css))
         .route("/assets/playground.js", get(handlers::playground_js))
         .route("/assets/logo.png", get(handlers::logo))
+        .route("/assets/art/{name}", get(handlers::art))
 }
 
 /// Paths the JWT bearer middleware must let through unauthenticated so
@@ -131,7 +162,8 @@ pub fn is_console_path(path: &str) -> bool {
             | "/assets/console.css"
             | "/assets/playground.js"
             | "/assets/logo.png"
-    ) || path.starts_with("/drawer/")
+    ) || path.starts_with("/assets/art/")
+        || path.starts_with("/drawer/")
         || path.starts_with("/qr-svg/")
         || path.starts_with("/s/")
         || (path.starts_with("/sessions") && !path.starts_with("/api/"))

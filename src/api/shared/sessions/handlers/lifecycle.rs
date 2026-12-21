@@ -52,6 +52,12 @@ pub async fn reconnect_all_on_startup(state: AppState) {
                 session.id,
                 session.status
             );
+            if session.status != SessionStatus::Disconnected {
+                let _ = state
+                    .session_manager()
+                    .update_session_status(&session.id, SessionStatus::Disconnected, false)
+                    .await;
+            }
             continue;
         }
 

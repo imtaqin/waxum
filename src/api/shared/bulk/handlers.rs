@@ -281,10 +281,7 @@ pub async fn fleet_stats(State(state): State<AppState>) -> Result<Json<FleetStat
             connected += 1;
             continue;
         }
-        let effective = state
-            .get_session(&s.id)
-            .map(|r| r.effective_status())
-            .unwrap_or(s.status);
+        let effective = crate::api::shared::sessions::handlers::live_status(&state, s);
         match effective {
             SessionStatus::Connected | SessionStatus::LoggedIn => connected += 1,
             SessionStatus::Connecting

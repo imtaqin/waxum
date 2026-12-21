@@ -5872,7 +5872,7 @@ dependencies = [
 
 [[package]]
 name = "waxum"
-version = "0.18.1"
+version = "0.19.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",

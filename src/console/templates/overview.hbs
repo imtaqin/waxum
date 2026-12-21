@@ -1,8 +1,31 @@
 <div class="shell">
 {{> sidenav}}
-<main class="page" id="page-root">
-  {{> overview_body}}
+<div class="sheet">
+{{> topbar}}
+<main class="page">
+  <section class="hero">
+    <div class="hero-copy">
+      <span class="eyebrow">WhatsApp gateway</span>
+      <h1 class="hero-title">Every number you run, in one place.</h1>
+      <p class="hero-sub">Link a phone or connect a Cloud API number, point a webhook at your app, and watch messages move.</p>
+      <div class="btn-row">
+        <button class="btn primary lg" onclick="openNewSession()">
+          <svg class="icon sm"><use href="#i-plus"/></svg>
+          New session
+        </button>
+        <a class="btn lg" href="/swagger-ui" target="_blank" rel="noopener">
+          <svg class="icon sm"><use href="#i-book"/></svg>
+          API reference
+        </a>
+      </div>
+    </div>
+    <div class="hero-art" aria-hidden="true"></div>
+  </section>
+  <div id="page-root" class="page-live">
+    {{> overview_body}}
+  </div>
 </main>
+</div>
 </div>
 
 <div id="drawer-scrim" class="drawer-scrim" onclick="closeDrawer()"></div>

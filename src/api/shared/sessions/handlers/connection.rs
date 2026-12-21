@@ -104,6 +104,12 @@ pub async fn connect_session(
         if runtime.is_alive() {
             return Err(ApiError::AlreadyConnected);
         }
+        if runtime.start_in_flight() {
+            runtime.mark_connect_requested();
+            return Ok(Json(SuccessResponse::with_message(
+                "Connection already in progress",
+            )));
+        }
         let s = runtime.get_status();
         if matches!(
             s,
@@ -132,23 +138,38 @@ pub async fn connect_session(
 
     let runtime = state.get_or_create_session(&session_id, &storage_path);
     runtime.set_status(SessionStatus::Connecting);
+    runtime.mark_connect_requested();
 
-    let state_clone = state.clone();
-    let session_id_clone = session_id.clone();
-    let dp_override = device_override.clone();
-    tokio::spawn(async move {
-        if let Err(e) = connect_client(&state_clone, &session_id_clone, dp_override).await {
-            tracing::error!("Session {} connection failed: {}", session_id_clone, e);
-            let msg = e.to_string();
-            if let Some(runtime) = state_clone.get_session(&session_id_clone) {
-                runtime.set_status(SessionStatus::Disconnected);
-                runtime.set_client(None);
-                runtime.update_pair_state(|ps| ps.last_error = Some(msg));
-            }
-        }
-    });
+    spawn_connect(state, session_id, device_override);
 
     Ok(Json(SuccessResponse::with_message("Connection initiated")))
+}
+
+/// Runs [`connect_client`] in the background and records a failure to
+/// start on the session.
+///
+/// A plain function on purpose: the `LoggedOut` handler calls it to bring
+/// a session back for a new QR, and that handler runs inside the future
+/// `connect_client` builds. Spawning from an `async fn` there would make
+/// the two futures name each other.
+pub(super) fn spawn_connect(
+    state: AppState,
+    session_id: String,
+    device_props: Option<ResolvedDeviceProps>,
+) {
+    let task: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> =
+        Box::pin(async move {
+            if let Err(e) = connect_client(&state, &session_id, device_props).await {
+                tracing::error!("Session {} connection failed: {}", session_id, e);
+                let msg = e.to_string();
+                if let Some(runtime) = state.get_session(&session_id) {
+                    runtime.set_status(SessionStatus::Disconnected);
+                    runtime.set_client(None);
+                    runtime.update_pair_state(|ps| ps.last_error = Some(msg));
+                }
+            }
+        });
+    tokio::spawn(task);
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -606,7 +627,12 @@ pub async fn disconnect_session(
 /// integrated against it had to be set up again.
 ///
 /// The caller must have stopped the client first.
-pub(crate) async fn unlink_session(state: &AppState, session_id: &str) {
+///
+/// Returns whether the stored login is gone for certain, which is what
+/// makes an immediate reconnect safe: with the old identity still on disk
+/// it would only be refused again.
+pub(crate) async fn unlink_session(state: &AppState, session_id: &str) -> bool {
+    let mut login_removed = true;
     if let Some(runtime) = state.get_session(session_id) {
         runtime.set_client(None);
         runtime.set_status(SessionStatus::Disconnected);
@@ -630,6 +656,7 @@ pub(crate) async fn unlink_session(state: &AppState, session_id: &str) {
                 Err(e) => Err(e),
             };
             if let Err(e) = reset {
+                login_removed = false;
                 tracing::warn!(
                     session_id = %session_id,
                     "could not reset the device identity ({e}); the next connect may need a manual re-pair"
@@ -642,6 +669,7 @@ pub(crate) async fn unlink_session(state: &AppState, session_id: &str) {
         .session_manager()
         .update_session_status(session_id, SessionStatus::Disconnected, false)
         .await;
+    login_removed
 }
 
 /// Stops a client for good before its store is reset.
@@ -757,6 +785,18 @@ pub(super) async fn mark_disconnected_if_still_current(
         .await;
 }
 
+/// Shuts down whatever client is still installed before a new one takes
+/// its place. Two live clients over one store are two sockets for one
+/// WhatsApp device: the server keeps replacing one with the other.
+fn retire_installed_client(runtime: &crate::state::SessionState) {
+    if let Some(previous) = runtime.get_client() {
+        previous.set_auto_reconnect(false);
+        tokio::spawn(async move {
+            let _ = previous.shutdown().await;
+        });
+    }
+}
+
 /// Event mailbox for one client. The library default holds 256 events and
 /// drops the newest beyond that, which the burst after pairing overruns,
 /// losing webhooks and `Connected` alike.
@@ -783,6 +823,20 @@ pub(super) async fn connect_client(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .ok_or_else(|| ApiError::SessionNotFound(session_id.to_string()))?;
+
+    let starting = match state.get_session(session_id) {
+        Some(runtime) => match runtime.try_begin_start() {
+            Some(guard) => Some(guard),
+            None => {
+                tracing::info!(
+                    session_id = %session_id,
+                    "a client is already being started for this session; not starting a second one"
+                );
+                return Ok(());
+            }
+        },
+        None => None,
+    };
 
     let db_path = format!("{}/whatsapp.db", storage_path);
 
@@ -847,9 +901,12 @@ pub(super) async fn connect_client(
             }
         }
         runtime.set_enc_decrypt_failed_lease(c.acquire_enc_decrypt_failed_forwarding());
+        runtime.set_login_seen(false);
+        retire_installed_client(&runtime);
         runtime.set_client(Some(c));
         runtime.set_status(SessionStatus::WaitingForQr);
     }
+    drop(starting);
 
     let _ = state
         .session_manager()
@@ -888,6 +945,18 @@ pub(super) async fn connect_client_with_pair_code(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .ok_or_else(|| ApiError::SessionNotFound(session_id.to_string()))?;
+
+    let starting = match state.get_session(session_id) {
+        Some(runtime) => match runtime.try_begin_start() {
+            Some(guard) => Some(guard),
+            None => {
+                return Err(ApiError::Conflict(
+                    "this session is already connecting; try again in a moment".to_string(),
+                ));
+            }
+        },
+        None => None,
+    };
 
     let db_path = format!("{}/whatsapp.db", storage_path);
 
@@ -970,8 +1039,11 @@ pub(super) async fn connect_client_with_pair_code(
             }
         }
         runtime.set_enc_decrypt_failed_lease(c.acquire_enc_decrypt_failed_forwarding());
+        runtime.set_login_seen(false);
+        retire_installed_client(&runtime);
         runtime.set_client(Some(c));
     }
+    drop(starting);
 
     let own_client = bot.client();
     let reconciler = tokio::spawn(super::reconcile::reconcile_loop(

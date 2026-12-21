@@ -1,11 +1,14 @@
 <aside class="sidenav">
   <a class="brand" href="/" aria-label="Waxum home">
-    <img src="/assets/logo.png" alt="" class="brand-mark" width="24" height="24">
-    <span class="brand-name">Waxum</span>
+    <img src="/assets/logo.png" alt="" class="brand-mark" width="28" height="28">
+    <span class="brand-text">
+      <span class="brand-name">Waxum</span>
+      <span class="brand-tag">Console</span>
+    </span>
   </a>
 
   <nav class="nav">
-    <span class="nav-label">Workspace</span>
+    <span class="nav-label">Gateway</span>
     <a class="nav-item{{#unless session_id}} active{{/unless}}" href="/">
       <svg class="icon"><use href="#i-grid"/></svg>
       <span>Overview</span>
@@ -15,9 +18,11 @@
       <svg class="icon"><use href="#i-chat"/></svg>
       <span class="nav-sid">{{session_id}}</span>
     </a>
-    <a class="nav-item sub" href="#connection">Connection</a>
-    <a class="nav-item sub" href="#webhooks">Webhooks</a>
-    <a class="nav-item sub" href="#explorer">API explorer</a>
+    <div class="nav-sub">
+      <a class="nav-item sub" href="#connection">Connection</a>
+      <a class="nav-item sub" href="#webhooks">Webhooks</a>
+      <a class="nav-item sub" href="#explorer">API explorer</a>
+    </div>
     {{/if}}
 
     <span class="nav-label">Reference</span>
@@ -34,11 +39,11 @@
   </nav>
 
   <div class="sidenav-foot">
-    <button type="button" class="nav-item" onclick="toggleTheme()" aria-label="Switch between light and dark">
-      <svg class="icon theme-dark"><use href="#i-moon"/></svg>
-      <svg class="icon theme-light"><use href="#i-sun"/></svg>
-      <span>Theme</span>
-    </button>
+    <a class="nav-card" href="https://waxum.imtaqin.id" target="_blank" rel="noopener">
+      <span class="nav-card-art" aria-hidden="true"></span>
+      <span class="nav-card-title">Guides and recipes</span>
+      <span class="nav-card-text">Webhooks, the messaging bridge, Cloud API setup.</span>
+    </a>
     <form method="post" action="/logout">
       <button type="submit" class="nav-item">
         <svg class="icon"><use href="#i-power"/></svg>

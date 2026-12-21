@@ -30,6 +30,7 @@ pub(super) async fn mark_logged_in(
         crate::metrics::record_session_reconnect(session_id);
     }
     runtime.set_status(SessionStatus::LoggedIn);
+    runtime.set_login_seen(true);
     runtime.set_qr_codes(vec![]);
     runtime.set_pair_code(None);
     runtime.clear_pair_state();

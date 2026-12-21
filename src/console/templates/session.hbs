@@ -1,7 +1,8 @@
 <div class="shell">
 {{> sidenav}}
+<div class="sheet">
+{{> topbar}}
 <main class="page">
-  <div class="crumbs"><a href="/">Sessions</a> / {{session_id}}</div>
 
   <section class="session-head {{#if cloud}}cloud{{else}}web{{/if}}">
     <div>
@@ -73,13 +74,14 @@
         <span class="panel-note" id="connection-note"></span>
       </header>
 
-      <div id="linked-view" class="panel-body" hidden>
+      <div id="linked-view" class="panel-body linked-view" hidden>
         <div class="kv">
           <div class="field"><label>Number</label><span class="val" id="lv-phone">—</span></div>
           <div class="field"><label>Name</label><span class="val" id="lv-name">—</span></div>
           <div class="field"><label>Last data from WhatsApp</label><span class="val" id="lv-last">—</span></div>
           <div class="field"><label>Messages forwarded</label><span class="val" id="lv-forwarded">—</span></div>
         </div>
+        <div class="linked-art" aria-hidden="true"></div>
       </div>
 
       <div id="pair-panel" class="pair-panel pair-body" hidden>
@@ -211,6 +213,7 @@
     </div>
   </section>
 </main>
+</div>
 </div>
 
 <script>window.__SID__ = {{{sid_json}}}; window.__PROVIDER__ = {{{provider_json}}};</script>
