@@ -4,6 +4,36 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-21
+
+### Fixed
+
+- A disconnected session could be impossible to connect again. Three
+  separate causes, all fixed:
+  - After a restart, a session that was not logged in kept its old status
+    ("waiting for QR", "connecting") although nothing was running for it,
+    so the console never offered Connect. A session with no client now
+    reads as disconnected, and startup resets the stored status.
+  - Two connects for the same session could run at once (create followed
+    straight by connect, a double click, a boot restore racing an
+    operator). One failed and marked the session disconnected while the
+    other kept running unseen. Only one client is built at a time now, and
+    a repeated connect answers "Connection already in progress".
+  - When WhatsApp refused a stored login at connect time, the dead login
+    was kept until it had been refused three times within ten minutes,
+    and every attempt ended in "disconnected" without a QR. It is now
+    dropped on the first refusal and the session comes straight back with
+    a new QR. The session, its webhooks, settings and messages are kept.
+
+### Changed
+
+- The console has a new layout and look: the navigation sits on a tinted
+  canvas and the working area is one framed sheet with a top bar, the
+  overview opens with a summary and illustrated status tiles, sessions are
+  a list with their status and a Connect button in view, and the sign-in
+  page is a split screen. Illustrations are vector art served by the
+  binary from `/assets/art/`.
+
 ## [0.18.1] - 2026-12-21
 
 ### Changed
