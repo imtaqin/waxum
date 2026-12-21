@@ -139,36 +139,7 @@ pub(super) async fn handle_event(
         }
         Event::Connected(_) => {
             tracing::info!("Session {}: Connected", session_id);
-            runtime.set_passkey(PasskeyStateResponse::none());
-            if runtime.reconnecting_for_secs().is_some() {
-                crate::metrics::record_session_reconnect(session_id);
-            }
-            runtime.set_status(SessionStatus::LoggedIn);
-            runtime.set_qr_codes(vec![]);
-            runtime.set_pair_code(None);
-            runtime.clear_pair_state();
-            runtime.clear_reconnecting();
-
-            let push_name_str = client.push_name();
-            let push_name = if push_name_str.is_empty() {
-                None
-            } else {
-                Some(push_name_str)
-            };
-            let phone = client.pn().map(|j| j.user.clone());
-
-            let _ = state
-                .session_manager()
-                .update_session_status(session_id, SessionStatus::LoggedIn, true)
-                .await;
-            let _ = state
-                .session_manager()
-                .update_session_info(session_id, phone.as_deref(), push_name.as_deref())
-                .await;
-            let _ = state
-                .session_manager()
-                .update_last_connected(session_id)
-                .await;
+            super::reconcile::mark_logged_in(state, session_id, &runtime, &client).await;
         }
         Event::Disconnected(d) => {
             let reason = format!("{}", d.reason);
@@ -613,14 +584,73 @@ pub(super) fn extract_location(msg: &waproto::whatsapp::Message) -> serde_json::
     serde_json::Value::Null
 }
 
+/// A message that changes an earlier one instead of standing on its own.
+/// `target_id` is the id of the message it applies to, `None` when the
+/// sender's key carried none.
+enum Lifecycle<'a> {
+    Reaction {
+        target_id: Option<String>,
+    },
+    Edit {
+        target_id: Option<String>,
+        edited: &'a waproto::whatsapp::Message,
+    },
+    Revoke {
+        target_id: Option<String>,
+    },
+}
+
+/// Classifies a reaction, an edit or a delete-for-everyone, reading the
+/// unwrapped message so ephemeral and view-once wrappers are covered. An
+/// edit without its new content is not reported: there is nothing to apply.
+fn extract_lifecycle(msg: &waproto::whatsapp::Message) -> Option<Lifecycle<'_>> {
+    use waproto::whatsapp::message::protocol_message::Type as ProtocolType;
+
+    let base = msg.get_base_message();
+    if let Some(reaction) = base.reaction_message.as_option() {
+        return Some(Lifecycle::Reaction {
+            target_id: reaction.key.as_option().and_then(|k| k.id.clone()),
+        });
+    }
+    let protocol = base.protocol_message.as_option()?;
+    let target_id = protocol.key.as_option().and_then(|k| k.id.clone());
+    match protocol.r#type {
+        Some(ProtocolType::REVOKE) => Some(Lifecycle::Revoke { target_id }),
+        Some(ProtocolType::MESSAGE_EDIT) => protocol
+            .edited_message
+            .as_option()
+            .map(|edited| Lifecycle::Edit { target_id, edited }),
+        _ => None,
+    }
+}
+
 pub(super) fn message_event_data(
     msg: &waproto::whatsapp::Message,
     info: &wacore::types::message::MessageInfo,
     from_phone: Option<String>,
     chat_phone: Option<String>,
 ) -> serde_json::Value {
-    let (text, caption, message_type, media_mimetype) = extract_message_content(msg);
-    let media_meta = extract_media_metadata(msg);
+    let lifecycle = extract_lifecycle(msg);
+    let content_source = match &lifecycle {
+        Some(Lifecycle::Edit { edited, .. }) => *edited,
+        _ => msg,
+    };
+    let (text, caption, mut message_type, media_mimetype) = extract_message_content(content_source);
+    let media_meta = extract_media_metadata(content_source);
+    let (mut reacted_message_id, mut edited_message_id, mut revoked_message_id) =
+        (None, None, None);
+    match lifecycle {
+        Some(Lifecycle::Reaction { target_id }) => reacted_message_id = target_id,
+        Some(Lifecycle::Edit { target_id, .. }) => {
+            message_type = "edit".to_string();
+            edited_message_id = target_id;
+        }
+        Some(Lifecycle::Revoke { target_id }) => {
+            message_type = "revoke".to_string();
+            revoked_message_id = target_id;
+        }
+        None => {}
+    }
     let location = extract_location(msg);
     let quoted = extract_quoted_context(msg);
     let quoted_message_id = quoted.as_ref().map(|(id, _)| id.clone());
@@ -638,6 +668,9 @@ pub(super) fn message_event_data(
         "quoted_message_id": quoted_message_id,
         "quoted_sender_jid": quoted_sender_jid,
         "message_id": info.id.to_string(),
+        "reacted_message_id": reacted_message_id,
+        "edited_message_id": edited_message_id,
+        "revoked_message_id": revoked_message_id,
         "timestamp": info.timestamp,
         "is_from_me": info.source.is_from_me,
         "push_name": info.push_name,
@@ -1160,6 +1193,15 @@ pub(super) fn event_to_json(
             Some(im) => message_event_data(&im.message, &im.info, None, None),
             None => serde_json::json!({}),
         },
+        Event::DeleteMessageForMeUpdate(update) => {
+            serde_json::json!({
+                "chat_jid": update.chat_jid.to_string(),
+                "participant_jid": update.participant_jid.as_ref().map(|j| j.to_string()),
+                "message_id": update.message_id,
+                "from_me": update.from_me,
+                "delete_media": update.action.delete_media,
+            })
+        }
         Event::Receipt(receipt) => {
             serde_json::json!({
                 "receipt": format!("{:?}", receipt),
@@ -1640,6 +1682,142 @@ mod tests {
         assert_eq!(data["chat"], "628123456789@s.whatsapp.net");
         assert_eq!(data["chat_phone"], "628123456789");
         assert_eq!(data["from_phone"], "628000000000");
+    }
+
+    fn lifecycle_data(msg: waproto::whatsapp::Message) -> serde_json::Value {
+        let info = wacore::types::message::MessageInfo::default();
+        message_event_data(&msg, &info, None, None)
+    }
+
+    fn target_key(id: &str) -> waproto::protobuf::MessageField<waproto::whatsapp::MessageKey> {
+        let mut key = waproto::whatsapp::MessageKey::default();
+        key.id = Some(id.to_string());
+        waproto::protobuf::MessageField::some(key)
+    }
+
+    fn protocol(
+        kind: waproto::whatsapp::message::protocol_message::Type,
+        key: waproto::protobuf::MessageField<waproto::whatsapp::MessageKey>,
+        edited: Option<waproto::whatsapp::Message>,
+    ) -> waproto::whatsapp::Message {
+        use waproto::protobuf::MessageField;
+        let mut protocol = waproto::whatsapp::message::ProtocolMessage::default();
+        protocol.r#type = Some(kind);
+        protocol.key = key;
+        if let Some(edited) = edited {
+            protocol.edited_message = MessageField::from_box(Box::new(edited));
+        }
+        let mut msg = waproto::whatsapp::Message::default();
+        msg.protocol_message = MessageField::some(protocol);
+        msg
+    }
+
+    fn reaction(
+        emoji: &str,
+        key: waproto::protobuf::MessageField<waproto::whatsapp::MessageKey>,
+    ) -> waproto::whatsapp::Message {
+        let mut reaction = waproto::whatsapp::message::ReactionMessage::default();
+        reaction.key = key;
+        reaction.text = Some(emoji.to_string());
+        let mut msg = waproto::whatsapp::Message::default();
+        msg.reaction_message = waproto::protobuf::MessageField::some(reaction);
+        msg
+    }
+
+    #[test]
+    fn a_reaction_names_the_message_it_reacts_to() {
+        let data = lifecycle_data(reaction("👍", target_key("TARGET")));
+        assert_eq!(data["message_type"], "reaction");
+        assert_eq!(data["reacted_message_id"], "TARGET");
+        assert_eq!(data["text"], "👍");
+        assert_eq!(data["edited_message_id"], serde_json::Value::Null);
+
+        let removed = lifecycle_data(reaction("", target_key("TARGET")));
+        assert_eq!(removed["reacted_message_id"], "TARGET");
+        assert_eq!(removed["text"], "");
+    }
+
+    #[test]
+    fn an_edit_carries_its_target_and_the_new_text() {
+        use waproto::whatsapp::message::protocol_message::Type;
+        let mut edited = waproto::whatsapp::Message::default();
+        edited.conversation = Some("fixed".to_string());
+        let data = lifecycle_data(protocol(
+            Type::MESSAGE_EDIT,
+            target_key("TARGET"),
+            Some(edited),
+        ));
+        assert_eq!(data["message_type"], "edit");
+        assert_eq!(data["edited_message_id"], "TARGET");
+        assert_eq!(data["text"], "fixed");
+    }
+
+    #[test]
+    fn an_edited_caption_is_read_from_the_edited_message() {
+        use waproto::whatsapp::message::protocol_message::Type;
+        let mut image = waproto::whatsapp::message::ImageMessage::default();
+        image.caption = Some("new caption".to_string());
+        let mut edited = waproto::whatsapp::Message::default();
+        edited.image_message = waproto::protobuf::MessageField::some(image);
+        let data = lifecycle_data(protocol(
+            Type::MESSAGE_EDIT,
+            target_key("TARGET"),
+            Some(edited),
+        ));
+        assert_eq!(data["message_type"], "edit");
+        assert_eq!(data["caption"], "new caption");
+        assert_eq!(data["media"]["kind"], "image");
+    }
+
+    #[test]
+    fn a_revoke_names_the_deleted_message() {
+        use waproto::whatsapp::message::protocol_message::Type;
+        let data = lifecycle_data(protocol(Type::REVOKE, target_key("TARGET"), None));
+        assert_eq!(data["message_type"], "revoke");
+        assert_eq!(data["revoked_message_id"], "TARGET");
+    }
+
+    #[test]
+    fn a_missing_target_key_is_null() {
+        use waproto::whatsapp::message::protocol_message::Type;
+        let data = lifecycle_data(protocol(
+            Type::REVOKE,
+            waproto::protobuf::MessageField::none(),
+            None,
+        ));
+        assert_eq!(data["message_type"], "revoke");
+        assert_eq!(data["revoked_message_id"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn a_wrapped_reaction_is_still_classified() {
+        use waproto::protobuf::MessageField;
+        let mut wrapper = waproto::whatsapp::message::FutureProofMessage::default();
+        wrapper.message = MessageField::from_box(Box::new(reaction("🔥", target_key("TARGET"))));
+        let mut wrapped = waproto::whatsapp::Message::default();
+        wrapped.ephemeral_message = MessageField::some(wrapper);
+        let data = lifecycle_data(wrapped);
+        assert_eq!(data["message_type"], "reaction");
+        assert_eq!(data["reacted_message_id"], "TARGET");
+    }
+
+    #[test]
+    fn delete_for_me_carries_the_chat_and_the_message() {
+        let update = wacore::types::events::DeleteMessageForMeUpdate::builder()
+            .chat_jid("628123456789@s.whatsapp.net".parse().unwrap())
+            .message_id("TARGET".to_string())
+            .from_me(false)
+            .timestamp(Default::default())
+            .action(Box::default())
+            .from_full_sync(false)
+            .build();
+        let json = event_to_json(
+            &wacore::types::events::Event::DeleteMessageForMeUpdate(update),
+            "s1",
+        );
+        assert_eq!(json["event"], "delete_message_for_me_update");
+        assert_eq!(json["data"]["chat_jid"], "628123456789@s.whatsapp.net");
+        assert_eq!(json["data"]["message_id"], "TARGET");
     }
 
     #[test]

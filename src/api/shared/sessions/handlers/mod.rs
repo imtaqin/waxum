@@ -13,6 +13,7 @@ mod crud;
 mod events;
 mod lifecycle;
 mod passkey;
+mod reconcile;
 mod transfer;
 
 pub use connection::*;
