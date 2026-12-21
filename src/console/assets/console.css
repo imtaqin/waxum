@@ -339,6 +339,7 @@ a:hover { text-decoration-color: currentColor; }
 /* ---------- CHANNEL ---------- */
 .channel {
   display: inline-flex;
+  vertical-align: middle;
   align-items: center;
   gap: var(--spacing-1-5);
   color: var(--color-text-secondary);
