@@ -159,10 +159,7 @@ fn session_status(state: &AppState, s: &SessionInfo) -> (&'static str, &'static 
 }
 
 fn runtime_status(state: &AppState, s: &SessionInfo) -> SessionStatus {
-    state
-        .get_session(&s.id)
-        .map(|r| r.effective_status())
-        .unwrap_or(s.status)
+    crate::api::shared::sessions::handlers::live_status(state, s)
 }
 
 fn status_row(s: SessionStatus) -> (&'static str, &'static str) {
@@ -688,6 +685,24 @@ pub async fn logo() -> Response {
     let mut r = Response::new(Body::from(crate::console::LOGO_PNG));
     r.headers_mut()
         .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    r.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+    r
+}
+
+/// One of the baked-in illustrations. Unknown names are a plain 404, so
+/// the path cannot be used to read anything else.
+pub async fn art(Path(name): Path<String>) -> Response {
+    let Some((_, svg)) = crate::console::ART.iter().find(|(n, _)| *n == name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut r = Response::new(Body::from(*svg));
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("image/svg+xml"),
+    );
     r.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=86400"),

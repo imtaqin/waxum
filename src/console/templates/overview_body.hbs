@@ -1,34 +1,27 @@
-<header class="page-head">
-  <div>
-    <h1 class="page-title">Overview</h1>
-    <div class="page-sub">Every WhatsApp number this gateway runs, and what it is doing right now.</div>
-  </div>
-  <button class="btn primary" onclick="openNewSession()">
-    <svg class="icon sm"><use href="#i-plus"/></svg>
-    New session
-  </button>
-</header>
-
 <section class="stats">
-  <div class="stat">
+  <div class="stat tile-connected">
     <div class="stat-label">Connected</div>
     <div class="stat-num">{{connected}}<span class="of"> / {{total}}</span></div>
-    <div class="stat-foot">sessions able to send and receive</div>
+    <div class="stat-foot">able to send and receive</div>
+    <span class="stat-art" aria-hidden="true"></span>
   </div>
-  <div class="stat {{#if pairing_count}}warn{{/if}}">
+  <div class="stat tile-pairing {{#if pairing_count}}warn{{/if}}">
     <div class="stat-label">Waiting to be linked</div>
     <div class="stat-num">{{pairing_count}}</div>
     <div class="stat-foot">showing a QR or connecting</div>
+    <span class="stat-art" aria-hidden="true"></span>
   </div>
-  <div class="stat">
+  <div class="stat tile-disconnected">
     <div class="stat-label">Disconnected</div>
     <div class="stat-num">{{disconnected_count}}</div>
-    <div class="stat-foot">kept with their data, can be connected again</div>
+    <div class="stat-foot">kept, can be connected again</div>
+    <span class="stat-art" aria-hidden="true"></span>
   </div>
-  <div class="stat {{#if circuits_open}}alert{{/if}}">
+  <div class="stat tile-webhooks {{#if circuits_open}}alert{{/if}}">
     <div class="stat-label">Webhooks</div>
     <div class="stat-num">{{webhook_count}}</div>
-    <div class="stat-foot">{{#if circuits_open}}{{circuits_open}} suspended after failed deliveries{{else}}all delivering{{/if}}</div>
+    <div class="stat-foot">{{#if circuits_open}}{{circuits_open}} suspended after failures{{else}}all delivering{{/if}}</div>
+    <span class="stat-art" aria-hidden="true"></span>
   </div>
 </section>
 
@@ -36,70 +29,59 @@
   <article class="panel">
     <header class="panel-head">
       <span class="panel-title">Sessions</span>
-      {{#if has_sessions}}<span class="panel-note">{{sessions_count}}</span>{{/if}}
+      {{#if has_sessions}}<span class="count">{{sessions_count}}</span>{{/if}}
+      <span class="spacer"></span>
+      {{#if has_sessions}}
+      <button class="btn sm" onclick="openNewSession()">
+        <svg class="icon sm"><use href="#i-plus"/></svg>
+        New
+      </button>
+      {{/if}}
     </header>
     {{#if has_sessions}}
-    <table class="table">
-      <thead>
-        <tr>
-          <th>Session</th>
-          <th>Channel</th>
-          <th class="hide-sm">Number</th>
-          <th>Status</th>
-          <th class="hide-sm">Webhooks</th>
-          <th></th>
-        </tr>
-      </thead>
-      <tbody>
+    <div class="session-list">
       {{#each sessions}}
-        <tr class="clickable" onclick="location.href='/s/'+encodeURIComponent('{{id}}')">
-          <td>
-            <div class="cell-session">
-              <div>
-                <div class="cell-id">{{id}}</div>
-                {{#if name}}<div class="cell-sub">{{name}}</div>{{/if}}
-              </div>
-            </div>
-          </td>
-          <td>
-            {{#if is_cloud}}
-            <span class="channel cloud"><svg class="icon sm"><use href="#i-cloud"/></svg>Cloud API</span>
-            {{else}}
-            <span class="channel web"><svg class="icon sm"><use href="#i-link"/></svg>WhatsApp Web</span>
-            {{/if}}
-          </td>
-          <td class="cell-num hide-sm">{{#if phone}}{{phone}}{{else}}<span class="muted">—</span>{{/if}}</td>
-          <td><span class="status {{status_class}}">{{status_label}}</span></td>
-          <td class="hide-sm">
-            {{#if webhooks_suspended}}
-            <span class="chip bad">{{webhooks_suspended}} of {{webhooks}} suspended</span>
-            {{else}}{{#if webhooks}}
-            <span class="chip ok">{{webhooks}} delivering</span>
-            {{else}}
-            <span class="chip">none</span>
-            {{/if}}{{/if}}
-          </td>
-          <td>
-            <span class="btn-row row-actions" style="justify-content:flex-end">
-              {{#if can_connect}}
-              <button class="btn sm ghost" onclick="event.stopPropagation();sessionAction('{{id}}','connect')">Connect</button>
-              {{/if}}
-              {{#if can_disconnect}}
-              <button class="btn sm ghost" onclick="event.stopPropagation();sessionAction('{{id}}','disconnect')">Disconnect</button>
-              {{/if}}
-              <a class="btn sm ghost" href="/s/{{id}}" onclick="event.stopPropagation()" aria-label="Open {{id}}"><svg class="icon sm"><use href="#i-arrow"/></svg></a>
-            </span>
-          </td>
-        </tr>
+      <div class="session-row" role="link" tabindex="0"
+           onclick="location.href='/s/'+encodeURIComponent('{{id}}')"
+           onkeydown="if(event.key==='Enter')location.href='/s/'+encodeURIComponent('{{id}}')">
+        <span class="session-avatar {{#if is_cloud}}cloud{{else}}web{{/if}}">
+          {{#if is_cloud}}<svg class="icon"><use href="#i-cloud"/></svg>{{else}}<svg class="icon"><use href="#i-link"/></svg>{{/if}}
+        </span>
+        <div class="session-main">
+          <div class="cell-id">{{id}}</div>
+          <div class="cell-sub">
+            {{#if is_cloud}}Cloud API{{else}}WhatsApp Web{{/if}}{{#if phone}} · <span class="cell-num">{{phone}}</span>{{/if}}{{#if name}} · {{name}}{{/if}}
+          </div>
+        </div>
+        <div class="session-hooks hide-sm">
+          {{#if webhooks_suspended}}
+          <span class="chip bad">{{webhooks_suspended}} of {{webhooks}} suspended</span>
+          {{else}}{{#if webhooks}}
+          <span class="chip ok">{{webhooks}} webhook{{#unless (eq webhooks 1)}}s{{/unless}}</span>
+          {{else}}
+          <span class="chip">no webhook</span>
+          {{/if}}{{/if}}
+        </div>
+        <span class="status {{status_class}}">{{status_label}}</span>
+        <span class="btn-row row-actions">
+          {{#if can_connect}}
+          <button class="btn sm" onclick="event.stopPropagation();sessionAction('{{id}}','connect')">Connect</button>
+          {{/if}}
+          {{#if can_disconnect}}
+          <button class="btn sm ghost" onclick="event.stopPropagation();sessionAction('{{id}}','disconnect')">Disconnect</button>
+          {{/if}}
+          <svg class="icon sm row-chevron"><use href="#i-arrow"/></svg>
+        </span>
+      </div>
       {{/each}}
-      </tbody>
-    </table>
+    </div>
     {{else}}
-    <div class="empty">
+    <div class="empty empty-art">
+      <span class="empty-illustration" aria-hidden="true"></span>
       <div class="empty-title">No sessions yet</div>
       A session is one WhatsApp number: either a linked
       WhatsApp Web device, or a number on Meta's Cloud API.
-      <div style="margin-top:16px">
+      <div class="empty-action">
         <button class="btn primary" onclick="openNewSession()">
           <svg class="icon sm"><use href="#i-plus"/></svg>
           New session
@@ -112,15 +94,17 @@
   <article class="panel">
     <header class="panel-head">
       <span class="panel-title">Activity</span>
+      <span class="spacer"></span>
       <span class="panel-note">{{event_rate}} in the last minute</span>
     </header>
     <div class="activity">
       {{#if has_events}}
         {{#each events}}
         <div class="activity-row {{level}}">
-          <span class="activity-time">{{time}}</span>
+          <span class="activity-dot {{level}}"></span>
           <div class="activity-main">
-            <div><span class="activity-kind {{level}}">{{kind}}</span> <span class="activity-sid">{{session}}</span></div>
+            <div class="activity-line"><span class="activity-kind {{level}}">{{kind}}</span><span class="activity-time">{{time}}</span></div>
+            <div class="activity-sid">{{session}}</div>
             {{#if msg}}<div class="activity-msg">{{msg}}</div>{{/if}}
           </div>
         </div>

@@ -156,18 +156,35 @@ Production-grade. **230+ REST endpoints across 34 feature modules.**
 
 ## Console
 
-Server-rendered ops dashboard baked into the binary. Point a browser at
-`http://<host>:3451/`, sign in with your `SUPERADMIN_TOKEN`, and you land
-on the fleet overview. Click any session for the per-session playground
-covering 60+ REST endpoints — send messages, drive calls, manage groups,
-inspect webhooks, all without leaving the tab.
+An operations console is built into the binary: no separate frontend to
+deploy. Open `http://<host>:3451/`, sign in with your `SUPERADMIN_TOKEN`,
+and you get the whole gateway on one page.
 
 <p align="center">
-  <img src="docs/screenshots/dashboard.png" alt="Waxum Console — fleet overview" width="820" />
+  <img src="docs/screenshots/console-overview.png" alt="Waxum Console: overview of every session" width="860" />
+</p>
+
+- **Overview**: every session with its live status, how many are connected,
+  waiting to be linked or disconnected, webhook health, and a running feed
+  of events. It refreshes on its own.
+- **Linking a number**: create a session, scan the QR (or use a pair code),
+  and watch it come online. A disconnected session shows a Connect button
+  right in the list.
+- **Per-session page**: connection details, webhooks, the new-chat limit,
+  and an API explorer that can call every endpoint the session supports.
+- **Light and dark**, following your system or the toggle in the top bar.
+
+<p align="center">
+  <img src="docs/screenshots/console-session.png" alt="Waxum Console: linking a session with a QR code" width="860" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/playground.png" alt="Waxum Console — session playground" width="820" />
+  <img src="docs/screenshots/console-explorer.png" alt="Waxum Console: API explorer" width="860" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/console-new-session.png" alt="Waxum Console: new session, WhatsApp Web or Cloud API" width="420" />
+  <img src="docs/screenshots/console-overview-dark.png" alt="Waxum Console: dark theme" width="420" />
 </p>
 
 ## Install

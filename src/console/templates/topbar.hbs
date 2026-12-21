@@ -1,0 +1,20 @@
+<header class="topbar">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    {{#if session_id}}
+    <a href="/">Sessions</a>
+    <span class="crumb-sep">/</span>
+    <span class="crumb-here mono">{{session_id}}</span>
+    {{else}}
+    <span>Gateway</span>
+    <span class="crumb-sep">/</span>
+    <span class="crumb-here">Overview</span>
+    {{/if}}
+  </nav>
+  <div class="topbar-right">
+    <span class="live" title="This page refreshes on its own"><span class="live-dot"></span>Live</span>
+    <button type="button" class="icon-btn" onclick="toggleTheme()" aria-label="Switch between light and dark">
+      <svg class="icon theme-dark"><use href="#i-moon"/></svg>
+      <svg class="icon theme-light"><use href="#i-sun"/></svg>
+    </button>
+  </div>
+</header>
