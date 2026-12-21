@@ -8,6 +8,7 @@
 //! - [`messages`] — every send variant; dispatches on the session's channel.
 //! - [`webhooks`] — per-session webhook targets and their health.
 //! - [`blast`], [`schedule`] — bulk-send jobs and scheduled sends.
+//! - [`bridge`] — WebSocket messaging bridge for agents with a `bridge_url` channel.
 //! - [`search`] — message history ingestion and full-text search.
 //! - [`store`] — the chat store row for row, and its live changes.
 //! - [`new_chats`] — new-chat counter and limit.
@@ -20,6 +21,7 @@ use axum::Router;
 use crate::state::AppState;
 
 pub mod blast;
+pub mod bridge;
 pub mod bulk;
 pub mod events;
 pub mod info;
@@ -55,6 +57,7 @@ pub fn nats_routes() -> Router<AppState> {
 pub fn session_routes() -> Router<AppState> {
     Router::new()
         .merge(blast::routes::session_routes())
+        .merge(bridge::routes::session_routes())
         .merge(bulk::routes::session_routes())
         .merge(messages::routes::session_routes())
         .merge(store::routes::session_routes())

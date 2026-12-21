@@ -227,6 +227,7 @@ use utoipa::OpenApi;
         crate::api::web::calls::handlers::set_call_video_orientation,
         crate::api::web::calls::handlers::transcribe_call,
         crate::api::web::calls::handlers::media_stream_ws,
+        crate::api::shared::bridge::handlers::bridge_ws,
 
         crate::api::web::status::handlers::send_status_reaction,
         crate::api::web::status::handlers::post_text_status,
@@ -590,6 +591,7 @@ use utoipa::OpenApi;
     tags(
         (name = "store", description = "Read the chat store of a session: chats, messages, contacts, search and a live event stream"),
         (name = "sessions", description = "Session management and authentication"),
+        (name = "bridge", description = "WebSocket messaging bridge for agents with a `bridge_url` WhatsApp channel"),
         (name = "messages", description = "Send and manage messages"),
         (name = "contacts", description = "Contact information and lookup"),
         (name = "profile", description = "Edit the linked account display name, About text and picture"),
