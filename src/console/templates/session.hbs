@@ -1,25 +1,5 @@
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="Waxum home">
-      <img src="/assets/logo.png" alt="" class="brand-mark" width="32" height="32">
-      <span>Waxum</span>
-      <span class="brand-chip">Console</span>
-    </a>
-    <span class="spacer"></span>
-    <span class="version">v{{version}}</span>
-    <a class="topbar-link" href="/swagger-ui" target="_blank" rel="noopener">
-      <svg class="icon sm"><use href="#i-book"/></svg>
-      API docs
-    </a>
-    <form method="post" action="/logout" style="margin:0">
-      <button type="submit" class="btn sm ghost">
-        <svg class="icon sm"><use href="#i-power"/></svg>
-        Sign out
-      </button>
-    </form>
-  </div>
-</header>
-
+<div class="shell">
+{{> sidenav}}
 <main class="page">
   <div class="crumbs"><a href="/">Sessions</a> / {{session_id}}</div>
 
@@ -62,7 +42,7 @@
 
   <section class="cards">
     {{#if cloud}}
-    <article class="panel cloud-panel wide">
+    <article class="panel cloud-panel wide" id="connection">
       <header class="panel-head">
         <span class="panel-title">Cloud API connection</span>
         <span class="panel-note">Meta WhatsApp Cloud API</span>
@@ -87,7 +67,7 @@
       </div>
     </article>
     {{else}}
-    <article class="panel wide" id="connection-panel">
+    <article class="panel wide" id="connection">
       <header class="panel-head">
         <span class="panel-title">Connection</span>
         <span class="panel-note" id="connection-note"></span>
@@ -135,7 +115,7 @@
     </article>
     {{/if}}
 
-    <article class="panel{{#if cloud}} wide{{/if}}">
+    <article class="panel{{#if cloud}} wide{{/if}}" id="webhooks">
       <header class="panel-head">
         <span class="panel-title">Webhooks</span>
         <span class="panel-note">where this session's events are delivered</span>
@@ -197,6 +177,10 @@
     {{/unless}}
   </section>
 
+  <div class="section-head" id="explorer">
+    <h2 class="section-title">API explorer</h2>
+    <span class="panel-note">every endpoint this session supports, callable from here</span>
+  </div>
   <section class="explorer">
     <aside class="ex-nav">
       <div class="ex-nav-head">
@@ -227,6 +211,7 @@
     </div>
   </section>
 </main>
+</div>
 
 <script>window.__SID__ = {{{sid_json}}}; window.__PROVIDER__ = {{{provider_json}}};</script>
 <script src="/assets/playground.js"></script>

@@ -1,28 +1,9 @@
-<header class="topbar">
-  <div class="topbar-inner">
-    <a class="brand" href="/" aria-label="Waxum home">
-      <img src="/assets/logo.png" alt="" class="brand-mark" width="32" height="32">
-      <span>Waxum</span>
-      <span class="brand-chip">Console</span>
-    </a>
-    <span class="spacer"></span>
-    <span class="version">v{{version}}</span>
-    <a class="topbar-link" href="/swagger-ui" target="_blank" rel="noopener">
-      <svg class="icon sm"><use href="#i-book"/></svg>
-      API docs
-    </a>
-    <form method="post" action="/logout" style="margin:0">
-      <button type="submit" class="btn sm ghost">
-        <svg class="icon sm"><use href="#i-power"/></svg>
-        Sign out
-      </button>
-    </form>
-  </div>
-</header>
-
+<div class="shell">
+{{> sidenav}}
 <main class="page" id="page-root">
   {{> overview_body}}
 </main>
+</div>
 
 <div id="drawer-scrim" class="drawer-scrim" onclick="closeDrawer()"></div>
 <aside id="drawer" class="drawer" aria-hidden="true"></aside>

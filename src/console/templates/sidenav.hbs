@@ -1,0 +1,51 @@
+<aside class="sidenav">
+  <a class="brand" href="/" aria-label="Waxum home">
+    <img src="/assets/logo.png" alt="" class="brand-mark" width="32" height="32">
+    <span class="brand-name">Waxum</span>
+    <span class="brand-chip">Console</span>
+  </a>
+
+  <nav class="nav">
+    <span class="nav-label">Workspace</span>
+    <a class="nav-item{{#unless session_id}} active{{/unless}}" href="/">
+      <svg class="icon"><use href="#i-grid"/></svg>
+      <span>Overview</span>
+    </a>
+    {{#if session_id}}
+    <a class="nav-item active" href="/s/{{session_id}}">
+      <svg class="icon"><use href="#i-chat"/></svg>
+      <span class="nav-sid">{{session_id}}</span>
+    </a>
+    <a class="nav-item sub" href="#connection">Connection</a>
+    <a class="nav-item sub" href="#webhooks">Webhooks</a>
+    <a class="nav-item sub" href="#explorer">API explorer</a>
+    {{/if}}
+
+    <span class="nav-label">Reference</span>
+    <a class="nav-item" href="/swagger-ui" target="_blank" rel="noopener">
+      <svg class="icon"><use href="#i-book"/></svg>
+      <span>API docs</span>
+      <svg class="icon sm nav-out"><use href="#i-out"/></svg>
+    </a>
+    <a class="nav-item" href="/metrics" target="_blank" rel="noopener">
+      <svg class="icon"><use href="#i-signal"/></svg>
+      <span>Metrics</span>
+      <svg class="icon sm nav-out"><use href="#i-out"/></svg>
+    </a>
+  </nav>
+
+  <div class="sidenav-foot">
+    <button type="button" class="nav-item" onclick="toggleTheme()" aria-label="Switch between light and dark">
+      <svg class="icon theme-dark"><use href="#i-moon"/></svg>
+      <svg class="icon theme-light"><use href="#i-sun"/></svg>
+      <span>Theme</span>
+    </button>
+    <form method="post" action="/logout">
+      <button type="submit" class="nav-item">
+        <svg class="icon"><use href="#i-power"/></svg>
+        <span>Sign out</span>
+      </button>
+    </form>
+    <span class="version">v{{version}}</span>
+  </div>
+</aside>
