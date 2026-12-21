@@ -180,6 +180,21 @@ pub struct SessionState {
     /// shares the same RwLock discipline as the other session fields.
     pub logout_history: RwLock<Vec<i64>>,
 
+    /// Whether the client installed now has logged in at least once. A
+    /// `LoggedOut` that arrives while this is still false means WhatsApp
+    /// refused the stored login at connect time, so that login is dead and
+    /// retrying it can never work.
+    pub login_seen: AtomicBool,
+
+    /// Set by an explicit connect request and consumed by the `LoggedOut`
+    /// handler, which then brings the session straight back up for a new
+    /// QR instead of leaving the operator to press connect again.
+    pub connect_requested: AtomicBool,
+
+    /// True while a client is being built for this session and is not
+    /// installed yet. See [`SessionState::try_begin_start`].
+    pub start_in_flight: AtomicBool,
+
     /// Pair-flow telemetry. Surfaced through /status so the backend can
     /// show users meaningful progress and last-error text instead of
     /// guessing from polling QR codes.
@@ -315,6 +330,9 @@ impl SessionState {
             event_tx,
             storage_path,
             logout_history: RwLock::new(Vec::new()),
+            login_seen: AtomicBool::new(false),
+            connect_requested: AtomicBool::new(false),
+            start_in_flight: AtomicBool::new(false),
             pair_state: RwLock::new(PairState::default()),
             reconnecting_since: RwLock::new(None),
             lock_cooldown_until: RwLock::new(None),
@@ -410,6 +428,44 @@ impl SessionState {
     /// them: a later logout after re-linking starts counting from zero.
     pub fn clear_logout_history(&self) {
         self.logout_history.write().clear();
+    }
+
+    /// Claims the right to build this session's client, or `None` when
+    /// another task already holds it.
+    ///
+    /// Opening the store and building a client takes a moment, and during
+    /// it the session has a status but no client. A second connect in that
+    /// window (create followed straight by connect, a double click, a boot
+    /// restore racing an operator) used to build a second client over the
+    /// same store: one of the two failed its migration and reported the
+    /// session disconnected while the other kept running unseen, or both
+    /// came up and fought over one WhatsApp device.
+    pub fn try_begin_start(self: &Arc<Self>) -> Option<StartGuard> {
+        self.start_in_flight
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| StartGuard(Arc::clone(self)))
+    }
+
+    pub fn start_in_flight(&self) -> bool {
+        self.start_in_flight.load(Ordering::Acquire)
+    }
+
+    pub fn set_login_seen(&self, seen: bool) {
+        self.login_seen.store(seen, Ordering::Relaxed);
+    }
+
+    pub fn login_seen(&self) -> bool {
+        self.login_seen.load(Ordering::Relaxed)
+    }
+
+    pub fn mark_connect_requested(&self) {
+        self.connect_requested.store(true, Ordering::Relaxed);
+    }
+
+    /// Reads and clears the explicit-connect marker.
+    pub fn take_connect_requested(&self) -> bool {
+        self.connect_requested.swap(false, Ordering::Relaxed)
     }
 
     pub fn record_logout_and_should_purge(&self) -> bool {
@@ -560,11 +616,8 @@ impl SessionState {
     /// blip.
     pub fn effective_status(&self) -> SessionStatus {
         let cached = *self.status.read();
-        if cached == SessionStatus::LoggedIn && !self.is_alive() {
-            SessionStatus::Connecting
-        } else {
-            cached
-        }
+        let has_client = self.client.read().is_some();
+        resolve_status(cached, has_client, self.start_in_flight(), self.is_alive())
     }
 
     pub fn set_status(&self, status: SessionStatus) {
@@ -577,6 +630,40 @@ impl SessionState {
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<String> {
         self.event_tx.subscribe()
+    }
+}
+
+/// The status to report for a session, given what is actually running.
+///
+/// With no client installed and none being built, nothing can change the
+/// session's state, so whatever status is cached is stale and the session
+/// is disconnected. Reporting the stale one ("waiting for QR",
+/// "logged in") is what made a session look busy forever and hid the
+/// connect button from it. `Connecting` is left alone: it is set the moment
+/// a start is requested, just before the task that builds the client runs.
+pub fn resolve_status(
+    cached: SessionStatus,
+    has_client: bool,
+    start_in_flight: bool,
+    alive: bool,
+) -> SessionStatus {
+    let start_requested = start_in_flight || cached == SessionStatus::Connecting;
+    if !has_client && !start_requested {
+        return SessionStatus::Disconnected;
+    }
+    if cached == SessionStatus::LoggedIn && !alive {
+        return SessionStatus::Connecting;
+    }
+    cached
+}
+
+/// Held while a session's client is being built; releases the claim taken
+/// by [`SessionState::try_begin_start`] when dropped, on every exit path.
+pub struct StartGuard(Arc<SessionState>);
+
+impl Drop for StartGuard {
+    fn drop(&mut self) {
+        self.0.start_in_flight.store(false, Ordering::Release);
     }
 }
 
@@ -1517,5 +1604,52 @@ mod tests {
         assert!(!ids.first_sighting("c"));
         assert_eq!(ids.order.len(), 2);
         assert_eq!(ids.seen.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod start_guard_tests {
+    use super::SessionState;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_status_with_nothing_running_behind_it_reads_as_disconnected() {
+        use super::resolve_status;
+        use crate::api::shared::sessions::models::SessionStatus as S;
+        for stale in [S::WaitingForQr, S::LoggedIn, S::PasskeyRequired] {
+            assert_eq!(resolve_status(stale, false, false, false), S::Disconnected);
+        }
+        assert_eq!(
+            resolve_status(S::Connecting, false, false, false),
+            S::Connecting
+        );
+        assert_eq!(
+            resolve_status(S::Connecting, false, true, false),
+            S::Connecting
+        );
+        assert_eq!(
+            resolve_status(S::WaitingForQr, true, false, false),
+            S::WaitingForQr
+        );
+        assert_eq!(
+            resolve_status(S::LoggedIn, true, false, false),
+            S::Connecting
+        );
+        assert_eq!(resolve_status(S::LoggedIn, true, false, true), S::LoggedIn);
+    }
+
+    #[test]
+    fn only_one_start_is_in_flight_at_a_time() {
+        let runtime = Arc::new(SessionState::new("/tmp/s".to_string()));
+        let first = runtime.try_begin_start();
+        assert!(first.is_some());
+        assert!(runtime.start_in_flight());
+        assert!(
+            runtime.try_begin_start().is_none(),
+            "a second connect must not build a second client"
+        );
+        drop(first);
+        assert!(!runtime.start_in_flight());
+        assert!(runtime.try_begin_start().is_some());
     }
 }

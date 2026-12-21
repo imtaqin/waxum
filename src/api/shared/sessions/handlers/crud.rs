@@ -161,8 +161,8 @@ pub async fn list_sessions(
                 continue;
             }
         }
-        if let Some(runtime) = state.get_session(&session.id) {
-            session.status = runtime.effective_status();
+        if !is_cloud_session(&session) {
+            session.status = live_status(&state, &session);
             session.is_logged_in = session.status == SessionStatus::LoggedIn;
         }
         updated_sessions.push(session);
@@ -199,8 +199,8 @@ pub async fn get_session(
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .ok_or_else(|| ApiError::SessionNotFound(session_id.clone()))?;
 
-    if let Some(runtime) = state.get_session(&session_id) {
-        session.status = runtime.effective_status();
+    if !is_cloud_session(&session) {
+        session.status = live_status(&state, &session);
         session.is_logged_in = session.status == SessionStatus::LoggedIn;
     }
 
@@ -402,6 +402,17 @@ pub(super) fn session_diagnostics(
 }
 
 /// `true` for a session attached to Meta's WhatsApp Cloud API.
+/// A linked-device session's status as of now. The stored status is only
+/// a record of the last change: after a restart a session that was never
+/// brought back up has no runtime at all, and it is disconnected whatever
+/// the row says.
+pub(crate) fn live_status(state: &AppState, session: &SessionInfo) -> SessionStatus {
+    state
+        .get_session(&session.id)
+        .map(|runtime| runtime.effective_status())
+        .unwrap_or(SessionStatus::Disconnected)
+}
+
 pub(crate) fn is_cloud_session(session: &SessionInfo) -> bool {
     session.provider == "whatsapp_cloud"
 }
