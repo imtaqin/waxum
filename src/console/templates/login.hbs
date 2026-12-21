@@ -1,8 +1,7 @@
 <div class="login-wrap">
-  <div class="login-glow" aria-hidden="true"></div>
   <form class="login-card" method="post" action="/login" autocomplete="off">
     <div class="login-brand">
-      <img src="/assets/logo.png" alt="" width="48" height="48" class="brand-mark">
+      <img src="/assets/logo.png" alt="" width="36" height="36" class="brand-mark">
       <div>
         <div class="login-title">Waxum Console</div>
         <div class="hint">Sign in to manage sessions</div>
@@ -12,7 +11,7 @@
       <label for="token">Superadmin token</label>
       <input type="password" id="token" name="token" placeholder="paste SUPERADMIN_TOKEN" autofocus required>
     </div>
-    <button class="btn primary lg" type="submit">Sign in<svg class="icon sm"><use href="#i-arrow"/></svg></button>
+    <button class="btn primary lg" type="submit">Sign in</button>
     {{#if error}}<div class="err">{{error}}</div>{{/if}}
     <div class="hint">
       The token you set in <code>SUPERADMIN_TOKEN</code>. If you did not set

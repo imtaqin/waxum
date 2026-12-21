@@ -3,7 +3,7 @@
     <h1 class="page-title">Overview</h1>
     <div class="page-sub">Every WhatsApp number this gateway runs, and what it is doing right now.</div>
   </div>
-  <button class="btn primary lg" onclick="openNewSession()">
+  <button class="btn primary" onclick="openNewSession()">
     <svg class="icon sm"><use href="#i-plus"/></svg>
     New session
   </button>
@@ -11,25 +11,21 @@
 
 <section class="stats">
   <div class="stat">
-    <span class="stat-icon ok"><svg class="icon"><use href="#i-check"/></svg></span>
     <div class="stat-label">Connected</div>
     <div class="stat-num">{{connected}}<span class="of"> / {{total}}</span></div>
     <div class="stat-foot">sessions able to send and receive</div>
   </div>
   <div class="stat {{#if pairing_count}}warn{{/if}}">
-    <span class="stat-icon warn"><svg class="icon"><use href="#i-qr"/></svg></span>
     <div class="stat-label">Waiting to be linked</div>
     <div class="stat-num">{{pairing_count}}</div>
     <div class="stat-foot">showing a QR or connecting</div>
   </div>
   <div class="stat">
-    <span class="stat-icon idle"><svg class="icon"><use href="#i-pause"/></svg></span>
     <div class="stat-label">Disconnected</div>
     <div class="stat-num">{{disconnected_count}}</div>
     <div class="stat-foot">kept with their data, can be connected again</div>
   </div>
   <div class="stat {{#if circuits_open}}alert{{/if}}">
-    <span class="stat-icon info"><svg class="icon"><use href="#i-hook"/></svg></span>
     <div class="stat-label">Webhooks</div>
     <div class="stat-num">{{webhook_count}}</div>
     <div class="stat-foot">{{#if circuits_open}}{{circuits_open}} suspended after failed deliveries{{else}}all delivering{{/if}}</div>
@@ -59,7 +55,6 @@
         <tr class="clickable" onclick="location.href='/s/'+encodeURIComponent('{{id}}')">
           <td>
             <div class="cell-session">
-              <span class="avatar {{#if is_cloud}}cloud{{else}}web{{/if}}"><svg class="icon"><use href="#{{#if is_cloud}}i-cloud{{else}}i-link{{/if}}"/></svg></span>
               <div>
                 <div class="cell-id">{{id}}</div>
                 {{#if name}}<div class="cell-sub">{{name}}</div>{{/if}}
@@ -85,14 +80,14 @@
             {{/if}}{{/if}}
           </td>
           <td>
-            <span class="btn-row" style="justify-content:flex-end">
+            <span class="btn-row row-actions" style="justify-content:flex-end">
               {{#if can_connect}}
-              <button class="btn sm" onclick="event.stopPropagation();sessionAction('{{id}}','connect')">Connect</button>
+              <button class="btn sm ghost" onclick="event.stopPropagation();sessionAction('{{id}}','connect')">Connect</button>
               {{/if}}
               {{#if can_disconnect}}
-              <button class="btn sm" onclick="event.stopPropagation();sessionAction('{{id}}','disconnect')">Disconnect</button>
+              <button class="btn sm ghost" onclick="event.stopPropagation();sessionAction('{{id}}','disconnect')">Disconnect</button>
               {{/if}}
-              <a class="btn sm" href="/s/{{id}}" onclick="event.stopPropagation()">Open</a>
+              <a class="btn sm ghost" href="/s/{{id}}" onclick="event.stopPropagation()" aria-label="Open {{id}}"><svg class="icon sm"><use href="#i-arrow"/></svg></a>
             </span>
           </td>
         </tr>
@@ -101,7 +96,6 @@
     </table>
     {{else}}
     <div class="empty">
-      <span class="empty-icon"><svg class="icon lg"><use href="#i-chat"/></svg></span>
       <div class="empty-title">No sessions yet</div>
       A session is one WhatsApp number: either a linked
       WhatsApp Web device, or a number on Meta's Cloud API.
