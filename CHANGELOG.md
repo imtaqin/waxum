@@ -4,6 +4,16 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-21
+
+### Changed
+
+- Console: plainer visual design. Neutral surfaces and hairlines replace the
+  gradients, glow and shadows of 0.18.0; colour is kept for session status.
+  The overview figures are one ruled strip and session rows show their
+  actions on hover.
+- whatsapp-rust bumped to 51899a5.
+
 ## [0.18.0] - 2026-12-17
 
 ### Added
