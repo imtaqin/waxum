@@ -208,7 +208,7 @@ pub async fn jwt_auth_middleware(
 
     let token: String = match auth_header {
         Some(header) if header.starts_with("Bearer ") => header[7..].to_string(),
-        _ => match cookie_token {
+        _ => match cookie_token.or_else(|| bridge_query_token(path, request.uri().query())) {
             Some(t) => t,
             None => {
                 tracing::warn!(peer = %peer, path = %path, "auth: missing bearer token/cookie");
@@ -305,6 +305,21 @@ fn scoped_collection_access(
 /// operations nested under the same `/sessions` prefix (`/`, `/purge`,
 /// `/disconnect-all`, `/reconnect-all`, `/search`), which a session-scoped
 /// token must not be able to reach since they aren't bounded to one session.
+/// The bearer token from the `token` query parameter, honoured only on the
+/// messaging bridge (`.../bridge/ws`). Its clients dial a bare URL and cannot
+/// send an `Authorization` header. Every other route ignores the parameter,
+/// so a token never ends up in a URL by accident.
+fn bridge_query_token(path: &str, query: Option<&str>) -> Option<String> {
+    if !path.ends_with("/bridge/ws") {
+        return None;
+    }
+    query?
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("token="))
+        .filter(|token| !token.is_empty())
+        .map(str::to_owned)
+}
+
 fn session_id_from_path(path: &str) -> Option<&str> {
     let rest = path.strip_prefix("/api/v1/sessions/")?;
     let id = rest.split('/').next()?;
@@ -372,4 +387,24 @@ pub fn generate_superadmin_token() -> String {
     jwt_auth
         .generate_token("superadmin", "superadmin", 24 * 365, None)
         .expect("Failed to generate token")
+}
+
+#[cfg(test)]
+mod bridge_token_tests {
+    use super::bridge_query_token;
+
+    #[test]
+    fn the_query_token_is_read_only_on_the_bridge() {
+        let bridge = "/api/v1/sessions/s1/bridge/ws";
+        assert_eq!(
+            bridge_query_token(bridge, Some("x=1&token=abc")).as_deref(),
+            Some("abc")
+        );
+        assert_eq!(bridge_query_token(bridge, Some("token=")), None);
+        assert_eq!(bridge_query_token(bridge, None), None);
+        assert_eq!(
+            bridge_query_token("/api/v1/sessions/s1/messages/text", Some("token=abc")),
+            None
+        );
+    }
 }

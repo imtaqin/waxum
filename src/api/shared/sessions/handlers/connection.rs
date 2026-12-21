@@ -757,6 +757,16 @@ pub(super) async fn mark_disconnected_if_still_current(
         .await;
 }
 
+/// Event mailbox for one client. The library default holds 256 events and
+/// drops the newest beyond that, which the burst after pairing overruns,
+/// losing webhooks and `Connected` alike.
+fn event_delivery() -> whatsapp_rust::bot::EventDelivery {
+    whatsapp_rust::bot::EventDelivery::BoundedConcurrent {
+        capacity: 4096,
+        max_concurrency: 16,
+    }
+}
+
 pub(super) async fn connect_client(
     state: &AppState,
     session_id: &str,
@@ -803,6 +813,7 @@ pub(super) async fn connect_client(
             }
             o
         })
+        .with_event_delivery(event_delivery())
         .on_event(move |event, client| {
             let state = state_for_events.clone();
             let session_id = session_id_for_events.clone();
@@ -846,7 +857,13 @@ pub(super) async fn connect_client(
         .await;
 
     let own_client = bot.client();
+    let reconciler = tokio::spawn(super::reconcile::reconcile_loop(
+        state.clone(),
+        session_id.to_string(),
+        own_client.clone(),
+    ));
     bot.run().await;
+    reconciler.abort();
     mark_disconnected_if_still_current(state, session_id, &own_client).await;
 
     Ok(())
@@ -910,6 +927,7 @@ pub(super) async fn connect_client_with_pair_code(
             }
             o
         })
+        .with_event_delivery(event_delivery())
         .on_event(move |event, client| {
             let state = state_for_events.clone();
             let session_id = session_id_for_events.clone();
@@ -956,7 +974,13 @@ pub(super) async fn connect_client_with_pair_code(
     }
 
     let own_client = bot.client();
+    let reconciler = tokio::spawn(super::reconcile::reconcile_loop(
+        state.clone(),
+        session_id.to_string(),
+        own_client.clone(),
+    ));
     bot.run().await;
+    reconciler.abort();
     mark_disconnected_if_still_current(state, session_id, &own_client).await;
 
     Ok(())

@@ -41,6 +41,7 @@ const TPL_OVERVIEW: &str = include_str!("templates/overview.hbs");
 const TPL_OVERVIEW_BODY: &str = include_str!("templates/overview_body.hbs");
 const TPL_LOGIN: &str = include_str!("templates/login.hbs");
 const TPL_SESSION: &str = include_str!("templates/session.hbs");
+const TPL_SIDENAV: &str = include_str!("templates/sidenav.hbs");
 
 /// Global Handlebars registry. Compiled once at process start. Templates
 /// are baked into the binary via `include_str!`, so a corrupt template
@@ -55,6 +56,7 @@ pub static HBS: Lazy<Handlebars<'static>> = Lazy::new(|| {
         .unwrap();
     h.register_template_string("login", TPL_LOGIN).unwrap();
     h.register_template_string("session", TPL_SESSION).unwrap();
+    h.register_template_string("sidenav", TPL_SIDENAV).unwrap();
     h
 });
 
