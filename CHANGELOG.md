@@ -4,6 +4,22 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Messaging bridge forwarding rules, configured from the environment:
+  `BRIDGE_INCLUDE_OWN_MESSAGES` also forwards the session's own messages
+  (off by default), `BRIDGE_OWN_PREFIXES` narrows them to messages that
+  start with a prefix (e.g. `@bot,/bot`), and `BRIDGE_IGNORE_PREFIXES`
+  drops any message starting with one - for example the prefix the agent
+  puts on its replies, so a reply does not loop back into the agent.
+  `BRIDGE_IGNORE_REPLIES` drops messages that quote another one (replies),
+  own or not.
+- The bridge reports an own message's real sender in `from`. In a direct
+  chat it used to be the chat partner, so an allow-list could never match
+  the account that wrote it. `BRIDGE_STRIP_DEVICE` optionally drops the
+  sender's device suffix too (`628111:31@lid` -> `628111@lid`), since it
+  changes from message to message.
+
 ## [0.19.0] - 2026-12-21
 
 ### Fixed

@@ -115,6 +115,80 @@ impl AccountLockBackoffConfig {
     }
 }
 
+/// What the messaging bridge forwards to its clients, read once at startup
+/// from the environment.
+///
+/// - `BRIDGE_INCLUDE_OWN_MESSAGES` (default false) - also forward messages
+///   sent by the session itself, so the paired account can reach the agent
+///   from its own phone. By default only messages from other people cross
+///   the bridge.
+/// - `BRIDGE_OWN_PREFIXES` - comma-separated prefixes; when set, an own
+///   message is forwarded only if it starts with one of them (e.g.
+///   `@bot,/bot`). Messages from other people are unaffected. Matching is
+///   case-insensitive and leading whitespace is ignored.
+/// - `BRIDGE_IGNORE_PREFIXES` - comma-separated prefixes; a message (own or
+///   not) that starts with one is never forwarded. Set it to the prefix the
+///   agent puts on its replies so its own answers do not loop back into it.
+/// - `BRIDGE_IGNORE_REPLIES` (default false) - never forward a message that is
+///   a reply (it quotes another message), own or not.
+/// - `BRIDGE_STRIP_DEVICE` (default false) - drop the `:<device>` part of the
+///   sender JID (`628111:31@lid` -> `628111@lid`). The device identifies one
+///   of the account's sessions, not the account, and changes from message to
+///   message, so allow-lists usually want it stripped.
+#[derive(Clone, Debug, Default)]
+pub struct BridgeConfig {
+    pub include_own_messages: bool,
+    pub own_prefixes: Vec<String>,
+    pub ignore_prefixes: Vec<String>,
+    pub ignore_replies: bool,
+    pub strip_device: bool,
+}
+
+impl BridgeConfig {
+    fn from_env() -> Self {
+        let include_own_messages = std::env::var("BRIDGE_INCLUDE_OWN_MESSAGES")
+            .map(|v| {
+                !matches!(
+                    v.to_ascii_lowercase().as_str(),
+                    "0" | "false" | "no" | "off"
+                )
+            })
+            .unwrap_or(false);
+        let prefixes = |key: &str| {
+            std::env::var(key)
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            include_own_messages,
+            own_prefixes: prefixes("BRIDGE_OWN_PREFIXES"),
+            ignore_prefixes: prefixes("BRIDGE_IGNORE_PREFIXES"),
+            ignore_replies: std::env::var("BRIDGE_IGNORE_REPLIES")
+                .map(|v| {
+                    !matches!(
+                        v.to_ascii_lowercase().as_str(),
+                        "0" | "false" | "no" | "off"
+                    )
+                })
+                .unwrap_or(false),
+            strip_device: std::env::var("BRIDGE_STRIP_DEVICE")
+                .map(|v| {
+                    !matches!(
+                        v.to_ascii_lowercase().as_str(),
+                        "0" | "false" | "no" | "off"
+                    )
+                })
+                .unwrap_or(false),
+        }
+    }
+}
+
 /// Backoff before attempt `n` (0-based): the first try is immediate,
 /// then 5 s, 30 s, and doubling from 60 s afterwards, capped at 5 min.
 fn webhook_retry_delay(attempt: usize) -> Duration {
@@ -698,6 +772,10 @@ struct AppStateInner {
     /// (env-configurable, see [`AccountLockBackoffConfig`]).
     pub account_lock_backoff: AccountLockBackoffConfig,
 
+    /// What the messaging bridge forwards to its clients
+    /// (env-configurable, see [`BridgeConfig`]).
+    pub bridge: BridgeConfig,
+
     /// Per-session dead-letter queue for webhook deliveries that
     /// exhausted every retry attempt. Bounded ring per session
     /// (`webhook_retry.dlq_capacity`), in-memory only — lost on restart
@@ -849,6 +927,7 @@ impl AppState {
                 webhook_circuits: DashMap::new(),
                 webhook_retry: WebhookRetryConfig::from_env(),
                 account_lock_backoff: AccountLockBackoffConfig::from_env(),
+                bridge: BridgeConfig::from_env(),
                 webhook_dlq: DashMap::new(),
                 incoming_calls: DashMap::new(),
                 active_calls: DashMap::new(),
@@ -1264,6 +1343,10 @@ impl AppState {
 
     pub fn account_lock_backoff(&self) -> &AccountLockBackoffConfig {
         &self.inner.account_lock_backoff
+    }
+
+    pub fn bridge(&self) -> &BridgeConfig {
+        &self.inner.bridge
     }
 
     pub fn base_storage_path(&self) -> &str {
