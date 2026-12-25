@@ -22,10 +22,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
 thiserror = "2.0.19"
 tokio = { version = "1.53.1", default-features = false, features = ["sync", "rt", "macros"] }
-wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "51899a51c80a041da4bb69cd88e76a5c29e62ccd", default-features = false }
-wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "51899a51c80a041da4bb69cd88e76a5c29e62ccd", default-features = false }
-waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "51899a51c80a041da4bb69cd88e76a5c29e62ccd" }
-whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "51899a51c80a041da4bb69cd88e76a5c29e62ccd" }
+wacore = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "572b55e41a36c1f435a76599c2621a4f9a13fcba", default-features = false }
+wacore-binary = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "572b55e41a36c1f435a76599c2621a4f9a13fcba", default-features = false }
+waproto = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "572b55e41a36c1f435a76599c2621a4f9a13fcba" }
+whatsapp-rust-sqlite-storage = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "572b55e41a36c1f435a76599c2621a4f9a13fcba" }
 
 [dev-dependencies]
 flate2 = { version = "1.1.9", default-features = false, features = ["zlib-rs"] }
