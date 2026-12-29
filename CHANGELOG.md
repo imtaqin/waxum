@@ -4,6 +4,8 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-29
+
 ### Fixed
 
 - A passkey link could wait forever. `GET /sessions/{id}/passkey` kept
