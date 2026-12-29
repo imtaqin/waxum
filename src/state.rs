@@ -657,6 +657,18 @@ impl SessionState {
         *self.passkey.write() = state;
     }
 
+    /// Marks a passkey step that is in flight as failed with `error`, so
+    /// the client stops waiting on it. Returns whether there was one.
+    pub fn fail_pending_passkey(&self, error: &str) -> bool {
+        let mut passkey = self.passkey.write();
+        if !passkey.is_pending() {
+            return false;
+        }
+        let failed = passkey.interrupted(error);
+        *passkey = failed;
+        true
+    }
+
     /// Drops any pending passkey step and, when the session was parked in
     /// a passkey status, moves it to `fallback`.
     pub fn clear_passkey(&self, fallback: SessionStatus) {

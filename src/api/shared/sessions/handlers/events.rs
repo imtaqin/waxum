@@ -57,17 +57,27 @@ pub(super) async fn handle_event(
         Event::PairingQrCode(wacore::types::events::PairingQrCode { code, .. }) => {
             tracing::info!("Session {}: QR code received", session_id);
             runtime.set_qr_codes(vec![code.clone()]);
-            runtime.set_status(SessionStatus::WaitingForQr);
-            let now = chrono::Utc::now().timestamp();
-            runtime.update_pair_state(|ps| {
-                ps.last_qr_at = Some(now);
-                ps.attempts = ps.attempts.saturating_add(1);
-                ps.last_error = None;
-            });
-            let _ = state
-                .session_manager()
-                .update_session_status(session_id, SessionStatus::WaitingForQr, false)
-                .await;
+            // The QR refs keep rotating after a scan. While a passkey step
+            // is in flight the session stays in its passkey status: that
+            // step, not the new code, is what the client has to act on.
+            if runtime.get_passkey().is_pending() {
+                tracing::debug!(
+                    session_id = %session_id,
+                    "QR code rotated while a passkey step is pending"
+                );
+            } else {
+                runtime.set_status(SessionStatus::WaitingForQr);
+                let now = chrono::Utc::now().timestamp();
+                runtime.update_pair_state(|ps| {
+                    ps.last_qr_at = Some(now);
+                    ps.attempts = ps.attempts.saturating_add(1);
+                    ps.last_error = None;
+                });
+                let _ = state
+                    .session_manager()
+                    .update_session_status(session_id, SessionStatus::WaitingForQr, false)
+                    .await;
+            }
         }
         Event::PairingCode(wacore::types::events::PairingCode { code, timeout, .. }) => {
             tracing::info!("Session {}: Pair code received: {}", session_id, code);
@@ -167,6 +177,18 @@ pub(super) async fn handle_event(
                     reason = %reason,
                     "socket dropped (unexpected) — auto-reconnect in flight"
                 );
+            }
+            // A passkey handshake lives on the socket that started it.
+            let passkey_error =
+                "the connection to WhatsApp dropped before the passkey link finished; scan the QR code again";
+            if runtime.fail_pending_passkey(passkey_error) {
+                tracing::warn!(
+                    session_id = %session_id,
+                    "passkey step abandoned: socket dropped"
+                );
+                runtime.update_pair_state(|ps| {
+                    ps.last_error = Some(format!("passkey: {passkey_error}"));
+                });
             }
             runtime.set_status(SessionStatus::Connecting);
             runtime.mark_reconnecting_now();
