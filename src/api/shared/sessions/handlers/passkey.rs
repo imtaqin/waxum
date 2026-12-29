@@ -17,6 +17,14 @@
 //! The state lives in memory only and is cleared on `Connected`, logout,
 //! disconnect and unlink. A failure leaves `failed` with the error until
 //! the server sends a new request.
+//!
+//! A step never waits forever. The handshake lives on the socket that
+//! started it, so a dropped socket fails the step. An assertion WhatsApp
+//! does not answer within `PASSKEY_VERIFY_TIMEOUT_SECS` (default 30, `0`
+//! disables) fails it too and pairing restarts with a new QR code: the
+//! phone gave up on that scan, and the library keeps the unanswered
+//! handshake open, which would refuse every later assertion on the same
+//! socket.
 
 use axum::{
     extract::{Path, State},
@@ -31,9 +39,59 @@ use crate::api::shared::sessions::models::{
     PasskeyAssertionRequest, PasskeyStage, PasskeyStateResponse, SessionStatus,
 };
 use crate::error::ApiError;
-use crate::state::AppState;
+use crate::state::{AppState, SessionState};
+use std::sync::Arc;
+use std::time::Duration;
 
 use super::*;
+
+/// How long a sent assertion may stay unanswered. Read once from
+/// `PASSKEY_VERIFY_TIMEOUT_SECS` (default 30); `0` disables the check.
+fn verify_timeout() -> Duration {
+    static TIMEOUT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
+    *TIMEOUT.get_or_init(|| {
+        Duration::from_secs(parse_verify_timeout_secs(
+            std::env::var("PASSKEY_VERIFY_TIMEOUT_SECS").ok().as_deref(),
+        ))
+    })
+}
+
+fn parse_verify_timeout_secs(raw: Option<&str>) -> u64 {
+    raw.and_then(|s| s.trim().parse().ok()).unwrap_or(30)
+}
+
+/// The library refuses a new assertion while an earlier handshake on the
+/// same socket is still parked, waiting for an answer that never came.
+fn is_stale_handshake(error: &PasskeyError) -> bool {
+    matches!(
+        error,
+        PasskeyError::Flow(msg) if msg.contains("passkey link is already in progress")
+    )
+}
+
+/// Fails the pending step with `error` and rebuilds the client, so the
+/// session comes back with a new QR code and a clean handshake.
+async fn restart_pairing(
+    state: &AppState,
+    session_id: &str,
+    runtime: &Arc<SessionState>,
+    client: &Arc<whatsapp_rust::Client>,
+    error: &str,
+    forced_by: &str,
+) {
+    if !runtime.fail_pending_passkey(error) {
+        return;
+    }
+    tracing::warn!(
+        session_id = %session_id,
+        error = %error,
+        "passkey step abandoned, restarting pairing"
+    );
+    runtime.update_pair_state(|ps| {
+        ps.last_error = Some(format!("passkey: {error}"));
+    });
+    force_rebuild(state, session_id, runtime, client, forced_by).await;
+}
 
 async fn require_web_session(state: &AppState, session_id: &str, op: &str) -> Result<(), ApiError> {
     let session = state
@@ -136,14 +194,56 @@ pub async fn submit_passkey(
 
     let assertion_json =
         serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))?;
-    client
+    if let Err(e) = client
         .send_passkey_response(Assertion::new(assertion_json, credential_id))
         .await
-        .map_err(map_passkey_error)?;
+    {
+        if is_stale_handshake(&e) {
+            restart_pairing(
+                &state,
+                &session_id,
+                &runtime,
+                &client,
+                "an earlier passkey attempt on this connection never finished; pairing was restarted, scan the new QR code",
+                "passkey_stale_handshake",
+            )
+            .await;
+        }
+        return Err(map_passkey_error(e));
+    }
 
     if runtime.get_passkey().status == PasskeyStage::AwaitingResponse {
         pending.status = PasskeyStage::Verifying;
         runtime.set_passkey(pending);
+    }
+
+    let timeout = verify_timeout();
+    if !timeout.is_zero() {
+        let state = state.clone();
+        let session_id = session_id.clone();
+        let runtime = runtime.clone();
+        let client = client.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(timeout).await;
+            if runtime.get_passkey().status != PasskeyStage::Verifying
+                || !is_current_client(runtime.get_client(), &client)
+            {
+                return;
+            }
+            let error = format!(
+                "WhatsApp did not answer the passkey within {}s; scan the new QR code and send the passkey result right away",
+                timeout.as_secs()
+            );
+            restart_pairing(
+                &state,
+                &session_id,
+                &runtime,
+                &client,
+                &error,
+                "passkey_verify_timeout",
+            )
+            .await;
+        });
     }
 
     Ok((
@@ -218,6 +318,52 @@ mod tests {
 
         let no_rp = PasskeyStateResponse::awaiting_response("not json");
         assert_eq!(no_rp.rp_id, None);
+    }
+
+    #[test]
+    fn pending_stages_are_the_ones_a_client_waits_on() {
+        let awaiting = PasskeyStateResponse::awaiting_response(r#"{"rpId":"web.whatsapp.com"}"#);
+        assert!(awaiting.is_pending());
+        let mut verifying = awaiting.clone();
+        verifying.status = PasskeyStage::Verifying;
+        assert!(verifying.is_pending());
+        assert!(PasskeyStateResponse::awaiting_confirmation(None, "ABCD-EFGH", false).is_pending());
+        assert!(!PasskeyStateResponse::none().is_pending());
+        assert!(!PasskeyStateResponse::failed(None, "x", false).is_pending());
+    }
+
+    #[test]
+    fn an_interrupted_step_fails_and_keeps_the_relying_party() {
+        let awaiting = PasskeyStateResponse::awaiting_response(r#"{"rpId":"web.whatsapp.com"}"#);
+        let failed = awaiting.interrupted("socket dropped");
+        assert_eq!(failed.status, PasskeyStage::Failed);
+        assert_eq!(failed.rp_id.as_deref(), Some("web.whatsapp.com"));
+        assert_eq!(failed.error.as_deref(), Some("socket dropped"));
+        assert_eq!(failed.continuation, Some(false));
+        assert_eq!(failed.request_options_json, None);
+
+        let mut verifying = awaiting;
+        verifying.status = PasskeyStage::Verifying;
+        assert_eq!(verifying.interrupted("x").continuation, Some(true));
+    }
+
+    #[test]
+    fn verify_timeout_defaults_to_30s_and_zero_disables() {
+        assert_eq!(parse_verify_timeout_secs(None), 30);
+        assert_eq!(parse_verify_timeout_secs(Some("nope")), 30);
+        assert_eq!(parse_verify_timeout_secs(Some(" 45 ")), 45);
+        assert_eq!(parse_verify_timeout_secs(Some("0")), 0);
+    }
+
+    #[test]
+    fn only_a_parked_handshake_counts_as_stale() {
+        assert!(is_stale_handshake(&PasskeyError::Flow(
+            "a passkey link is already in progress".into()
+        )));
+        assert!(!is_stale_handshake(&PasskeyError::Flow(
+            "a passkey open is already in progress".into()
+        )));
+        assert!(!is_stale_handshake(&PasskeyError::InvalidOptions("x".into())));
     }
 
     #[test]

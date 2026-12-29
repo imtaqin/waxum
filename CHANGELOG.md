@@ -4,6 +4,22 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- A passkey link could wait forever. `GET /sessions/{id}/passkey` kept
+  answering `verifying` after the socket had dropped or WhatsApp had
+  stopped answering, while the session itself was already showing a new
+  QR code. Now:
+  - A dropped socket fails the pending step (`failed`, with the reason).
+  - An assertion WhatsApp does not answer within
+    `PASSKEY_VERIFY_TIMEOUT_SECS` (default 30, `0` disables) fails the
+    step and pairing restarts with a new QR code. Without the restart the
+    unanswered handshake stayed open on the socket and every later
+    assertion was refused with "a passkey link is already in progress";
+    that refusal now restarts pairing as well.
+  - A QR code that rotates while a passkey step is pending no longer
+    moves the session from `passkey_required` back to `waiting_for_qr`.
+
 ### Added
 
 - Messaging bridge forwarding rules, configured from the environment:
