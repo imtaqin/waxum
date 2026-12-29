@@ -428,7 +428,7 @@ pub async fn ring_call(
     Path(session_id): Path<String>,
     Json(request): Json<RingCallRequest>,
 ) -> Result<Json<RingCallResponse>, ApiError> {
-    let client = get_client(&state, &session_id)?;
+    let client = get_media_client(&state, &session_id)?;
 
     let to = resolve_call_recipient(client.clone(), parse_jid(&request.to)?).await;
 
@@ -485,7 +485,7 @@ pub async fn accept_call(
     if request.call_id.is_empty() {
         return Err(ApiError::BadRequest("call_id is empty".to_string()));
     }
-    let client = get_client(&state, &session_id)?;
+    let client = get_media_client(&state, &session_id)?;
     let incoming = state
         .incoming_calls()
         .remove(&request.call_id)
@@ -686,7 +686,7 @@ pub async fn tts_call(
     if request.text.trim().is_empty() {
         return Err(ApiError::BadRequest("text is empty".to_string()));
     }
-    let client = get_client(&state, &session_id)?;
+    let client = get_media_client(&state, &session_id)?;
 
     let to = resolve_call_recipient(client.clone(), parse_jid(&request.to)?).await;
 
@@ -735,7 +735,7 @@ pub async fn play_call(
     if request.audio_url.trim().is_empty() {
         return Err(ApiError::BadRequest("audio_url is empty".to_string()));
     }
-    let client = get_client(&state, &session_id)?;
+    let client = get_media_client(&state, &session_id)?;
 
     let to = resolve_call_recipient(client.clone(), parse_jid(&request.to)?).await;
 
@@ -1072,6 +1072,25 @@ pub(crate) async fn resolve_call_recipient(
     jid
 }
 
+/// [`get_client`] for a request that opens call media. Refused on a session
+/// with its own proxy: media is UDP, which the proxy cannot carry, and it
+/// would leave from the server's own address (see [`crate::proxy`]).
+/// Rejecting a call sends no media and stays available.
+fn get_media_client(
+    state: &AppState,
+    session_id: &str,
+) -> Result<Arc<whatsapp_rust::Client>, ApiError> {
+    if state
+        .get_session(session_id)
+        .is_some_and(|runtime| runtime.proxy_health().is_some())
+    {
+        return Err(ApiError::Conflict(
+            "calls are not available on a session with a proxy".to_string(),
+        ));
+    }
+    get_client(state, session_id)
+}
+
 fn get_client(state: &AppState, session_id: &str) -> Result<Arc<whatsapp_rust::Client>, ApiError> {
     let runtime = state
         .get_session(session_id)
@@ -1170,7 +1189,7 @@ pub async fn media_stream_ws(
     ws: WebSocketUpgrade,
 ) -> Result<AxumResponse, ApiError> {
     let (target, with_video) = q.resolve()?;
-    let client = get_client(&state, &session_id)?;
+    let client = get_media_client(&state, &session_id)?;
 
     match target {
         MediaWsTarget::Dial(to) => {

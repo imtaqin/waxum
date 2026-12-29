@@ -857,6 +857,24 @@ fn retire_installed_client(runtime: &crate::state::SessionState) {
     }
 }
 
+/// Takes out a client that was installed but must not connect. Reports
+/// whether it still was the installed one.
+fn uninstall_client(
+    state: &AppState,
+    session_id: &str,
+    own_client: &std::sync::Arc<whatsapp_rust::Client>,
+) -> bool {
+    let Some(runtime) = state.get_session(session_id) else {
+        return false;
+    };
+    let current = is_current_client(runtime.get_client(), own_client);
+    if current {
+        runtime.set_client(None);
+        runtime.set_status(SessionStatus::Connecting);
+    }
+    current
+}
+
 /// Event mailbox for one client. The library default holds 256 events and
 /// drops the newest beyond that, which the burst after pairing overruns,
 /// losing webhooks and `Connected` alike.
@@ -864,6 +882,19 @@ fn event_delivery() -> whatsapp_rust::bot::EventDelivery {
     whatsapp_rust::bot::EventDelivery::BoundedConcurrent {
         capacity: 4096,
         max_concurrency: 16,
+    }
+}
+
+/// Status of a session whose client has just been built.
+///
+/// A linked session behind a proxy starts as connecting. It has no QR to
+/// wait for, and while its proxy is down it stays in this state: under
+/// `waiting_for_qr` a restart would not bring it back up.
+fn initial_status(proxied: bool, linked: bool) -> SessionStatus {
+    if proxied && linked {
+        SessionStatus::Connecting
+    } else {
+        SessionStatus::WaitingForQr
     }
 }
 
@@ -875,7 +906,6 @@ pub(super) async fn connect_client(
     use whatsapp_rust::bot::Bot;
     use whatsapp_rust::TokioRuntime;
     use whatsapp_rust_sqlite_storage::SqliteStore;
-    use whatsapp_rust_tokio_transport::TokioWebSocketTransportFactory;
 
     let storage_path = state
         .session_manager()
@@ -905,12 +935,16 @@ pub(super) async fn connect_client(
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let chat_store_backend = backend.clone();
 
-    let transport_factory = TokioWebSocketTransportFactory::new();
-    let http_client = crate::net::build_http_client();
+    let SessionNetwork {
+        proxy,
+        transport_factory,
+        http_client,
+    } = session_network(state, session_id).await?;
 
     let state_for_events = state.clone();
     let session_id_for_events = session_id.to_string();
 
+    let device_props_on_retry = device_props.clone();
     let dp = device_props.unwrap_or_else(crate::device_props::resolve_from_env);
 
     let bot = Bot::builder()
@@ -946,6 +980,11 @@ pub(super) async fn connect_client(
         );
         return Ok(());
     }
+    if proxy.is_some() {
+        bot.client()
+            .set_relay_datagram_dialer(std::sync::Arc::new(crate::proxy::DirectMediaBlocked));
+    }
+    let initial_status = initial_status(proxy.is_some(), is_linked(&bot.client()));
 
     if let Some(runtime) = state.get_session(session_id) {
         let c = bot.client();
@@ -964,16 +1003,29 @@ pub(super) async fn connect_client(
         runtime.set_login_seen(false);
         retire_installed_client(&runtime);
         runtime.set_client(Some(c));
-        runtime.set_status(SessionStatus::WaitingForQr);
+        runtime.set_status(initial_status);
     }
     drop(starting);
 
     let _ = state
         .session_manager()
-        .update_session_status(session_id, SessionStatus::WaitingForQr, false)
+        .update_session_status(session_id, initial_status, false)
         .await;
 
     let own_client = bot.client();
+    let unchanged = still_uses_proxy(state, session_id, proxy.as_ref()).await;
+    if !matches!(unchanged, Ok(true)) {
+        let removed = uninstall_client(state, session_id, &own_client);
+        unchanged?;
+        if removed {
+            tracing::info!(
+                session_id = %session_id,
+                "the session proxy changed while its client was being built; building a new one"
+            );
+            spawn_connect(state.clone(), session_id.to_string(), device_props_on_retry);
+        }
+        return Ok(());
+    }
     let reconciler = tokio::spawn(super::reconcile::reconcile_loop(
         state.clone(),
         session_id.to_string(),
@@ -997,7 +1049,6 @@ pub(super) async fn connect_client_with_pair_code(
     use whatsapp_rust::pair_code::PairCodeOptions;
     use whatsapp_rust::TokioRuntime;
     use whatsapp_rust_sqlite_storage::SqliteStore;
-    use whatsapp_rust_tokio_transport::TokioWebSocketTransportFactory;
 
     let storage_path = state
         .session_manager()
@@ -1025,8 +1076,11 @@ pub(super) async fn connect_client_with_pair_code(
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let chat_store_backend = backend.clone();
 
-    let transport_factory = TokioWebSocketTransportFactory::new();
-    let http_client = crate::net::build_http_client();
+    let SessionNetwork {
+        proxy,
+        transport_factory,
+        http_client,
+    } = session_network(state, session_id).await?;
 
     let state_for_events = state.clone();
     let session_id_for_events = session_id.to_string();
@@ -1075,6 +1129,10 @@ pub(super) async fn connect_client_with_pair_code(
         );
         return Ok(());
     }
+    if proxy.is_some() {
+        bot.client()
+            .set_relay_datagram_dialer(std::sync::Arc::new(crate::proxy::DirectMediaBlocked));
+    }
 
     if is_linked(&bot.client()) {
         tracing::warn!(
@@ -1106,6 +1164,14 @@ pub(super) async fn connect_client_with_pair_code(
     drop(starting);
 
     let own_client = bot.client();
+    let unchanged = still_uses_proxy(state, session_id, proxy.as_ref()).await;
+    if !matches!(unchanged, Ok(true)) {
+        uninstall_client(state, session_id, &own_client);
+        unchanged?;
+        return Err(ApiError::Conflict(
+            "the session proxy changed while connecting; request a new pair code".to_string(),
+        ));
+    }
     let reconciler = tokio::spawn(super::reconcile::reconcile_loop(
         state.clone(),
         session_id.to_string(),
@@ -1160,9 +1226,8 @@ pub(super) fn is_current_client<T>(
 
 #[cfg(test)]
 mod client_guard_tests {
-    use super::is_current_client;
-    use super::was_online;
-    use crate::api::shared::sessions::models::SessionStatus;
+    use super::{initial_status, is_current_client, was_online, SessionStatus};
+    use std::sync::Arc;
 
     #[test]
     fn only_a_linked_session_reports_a_stopped_client() {
@@ -1175,7 +1240,14 @@ mod client_guard_tests {
         assert!(!was_online(SessionStatus::PasskeyConfirmationRequired));
         assert!(!was_online(SessionStatus::Disconnected));
     }
-    use std::sync::Arc;
+
+    #[test]
+    fn only_a_linked_session_behind_a_proxy_starts_as_connecting() {
+        assert_eq!(initial_status(true, true), SessionStatus::Connecting);
+        for (proxied, linked) in [(true, false), (false, true), (false, false)] {
+            assert_eq!(initial_status(proxied, linked), SessionStatus::WaitingForQr);
+        }
+    }
 
     #[test]
     fn only_the_installed_client_is_current() {

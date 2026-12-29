@@ -116,7 +116,9 @@ pub async fn reconnect_all_on_startup(state: AppState) {
 /// Both paths broadcast a synthetic `disconnected` event, with `forced_by`
 /// naming the check, because the crate doesn't always dispatch one for a
 /// socket that dies silently. Sessions in an account-lock cooldown
-/// (`ACCOUNT_LOCK_BACKOFF_SECS`) and paused sessions are skipped.
+/// (`ACCOUNT_LOCK_BACKOFF_SECS`) and paused sessions are skipped, and so
+/// is a reconnecting session whose own proxy is down: a new client would
+/// face the same proxy, with its growing retry delay reset to one second.
 pub async fn run_reconnect_watchdog(state: AppState) {
     let poll_ms: u64 = std::env::var("RECONNECT_WATCHDOG_POLL_MS")
         .ok()
@@ -163,6 +165,12 @@ pub async fn run_reconnect_watchdog(state: AppState) {
 
             let forced_by = match runtime.get_status() {
                 SessionStatus::Connecting => {
+                    if runtime
+                        .proxy_health()
+                        .is_some_and(|health| health.is_down())
+                    {
+                        continue;
+                    }
                     let stuck_secs = runtime.reconnecting_for_secs().unwrap_or(0);
                     let reconnect_errors = client.stats().reconnect_errors;
                     if reconnect_errors < max_attempts && stuck_secs < max_stuck_secs {

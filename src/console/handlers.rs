@@ -218,6 +218,8 @@ pub fn summarize_event(event: &str, payload: &str) -> String {
         "disconnected" | "logged_out" | "connect_failure" | "account_locked" => {
             text("reason").to_string()
         }
+        "proxy_down" => text("last_error").to_string(),
+        "proxy_up" => text("url").to_string(),
         "receipt" => text("type").to_string(),
         _ => String::new(),
     };
@@ -506,6 +508,7 @@ pub async fn create_session_proxy(
         reuse: None,
         webhook: None,
         device: None,
+        proxy: None,
     };
 
     match crate::api::shared::sessions::handlers::create_session(
@@ -545,6 +548,7 @@ pub async fn create_cloud_session_proxy(
         reuse: None,
         webhook: None,
         device: None,
+        proxy: None,
     };
     if let Err(e) = crate::api::shared::sessions::handlers::create_session(
         State(state.clone()),

@@ -436,6 +436,84 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Stores or clears the proxy a session connects through. The URL holds
+    /// the proxy password, so it is never read back through [`SessionInfo`],
+    /// only via [`Self::get_proxy_url`].
+    pub async fn set_proxy_url(&self, id: &str, url: Option<&str>) -> anyhow::Result<()> {
+        match &self.pool {
+            DbPool::Postgres(pool) => {
+                let client = pool.get().await?;
+                client
+                    .execute(
+                        "UPDATE sessions SET proxy_url = $1, updated_at = NOW() WHERE id = $2",
+                        &[&url, &id],
+                    )
+                    .await?;
+            }
+            DbPool::MySQL(pool) => {
+                let now = now_str();
+                let mut conn = pool.get_conn().await?;
+                conn.exec_drop(
+                    "UPDATE sessions SET proxy_url = ?, updated_at = ? WHERE id = ?",
+                    (url, &now, id),
+                )
+                .await?;
+            }
+            DbPool::SQLite(pool) => {
+                let id_s = id.to_string();
+                let value = url.map_or(SQ::Null, |u| SQ::Text(u.to_string()));
+                let now = now_str();
+                sqlite_blocking(pool, move |conn| {
+                    sqlite_raw::execute(
+                        conn,
+                        "UPDATE sessions SET proxy_url = ?, updated_at = ? WHERE id = ?",
+                        &[value, SQ::Text(now), SQ::Text(id_s)],
+                    )?;
+                    Ok(())
+                })
+                .await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The proxy URL of a session, password included. A database error is
+    /// an error, never "no proxy": the caller would connect directly.
+    pub async fn get_proxy_url(&self, id: &str) -> anyhow::Result<Option<String>> {
+        match &self.pool {
+            DbPool::Postgres(pool) => {
+                let client = pool.get().await?;
+                let row = client
+                    .query_opt("SELECT proxy_url FROM sessions WHERE id = $1", &[&id])
+                    .await?;
+                Ok(match row {
+                    Some(row) => row.try_get("proxy_url")?,
+                    None => None,
+                })
+            }
+            DbPool::MySQL(pool) => {
+                let mut conn = pool.get_conn().await?;
+                let row: Option<Option<String>> = conn
+                    .exec_first("SELECT proxy_url FROM sessions WHERE id = ?", (id,))
+                    .await?;
+                Ok(row.flatten())
+            }
+            DbPool::SQLite(pool) => {
+                let id_s = id.to_string();
+                sqlite_blocking(pool, move |conn| {
+                    let mut out = sqlite_raw::query(
+                        conn,
+                        "SELECT proxy_url FROM sessions WHERE id = ?",
+                        &[SQ::Text(id_s)],
+                        |row| row.get_string(0),
+                    )?;
+                    Ok(out.pop().flatten())
+                })
+                .await
+            }
+        }
+    }
+
     /// Reads back the Cloud API credentials stored by
     /// [`Self::connect_cloud`], for internal use by
     /// [`crate::cloud::client::CloudClient`] and the webhook verifier.

@@ -4,6 +4,32 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- A session can have its own outbound HTTP proxy, set with `proxy` in
+  `POST /sessions` or `PUT /sessions/{id}/settings/proxy` (superadmin token
+  only), so several accounts on one waxum each connect from their own
+  address. `WA_PROXY` only ever covered the media calls, for every session
+  at once.
+  - The WhatsApp socket and the media calls both go through it. If it
+    fails, the session retries through the same proxy with a growing delay
+    and never connects directly.
+  - After three failed connections in a row the new `proxy_down` webhook
+    event is sent, and `proxy_up` once it works again. `GET .../status`
+    has the same under `proxy`.
+  - The password is masked in responses, events and logs. It is stored
+    unencrypted, like the other credentials in the database.
+  - Calls are refused on such a session: their media is UDP, which the
+    proxy cannot carry. Fetching a link preview or media from a URL the
+    caller supplied is still done from the server's own address.
+  - Exporting a session does not include its proxy. Set it on the target
+    before connecting there.
+
+### Security
+
+- The log line for `WA_PROXY` no longer prints the proxy URL, which could
+  hold a password.
+
 ## [0.20.0] - 2026-12-30
 
 ### Changed
