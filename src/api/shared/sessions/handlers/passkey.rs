@@ -363,7 +363,9 @@ mod tests {
         assert!(!is_stale_handshake(&PasskeyError::Flow(
             "a passkey open is already in progress".into()
         )));
-        assert!(!is_stale_handshake(&PasskeyError::InvalidOptions("x".into())));
+        assert!(!is_stale_handshake(&PasskeyError::InvalidOptions(
+            "x".into()
+        )));
     }
 
     #[test]
