@@ -158,6 +158,32 @@ pub(super) async fn handle_event(
                 .update_session_status(session_id, runtime.get_status(), false)
                 .await;
         }
+        Event::PairingQrCodesExhausted(_) => {
+            // Nobody answered the passkey request before the pairing
+            // window closed. The session goes back to where an unscanned
+            // QR code leaves it.
+            let passkey_error =
+                "the pairing window closed before the passkey link finished; scan a new QR code";
+            if runtime.fail_pending_passkey(passkey_error) {
+                tracing::warn!(
+                    session_id = %session_id,
+                    "passkey step abandoned: QR codes exhausted"
+                );
+                runtime.update_pair_state(|ps| {
+                    ps.last_error = Some(format!("passkey: {passkey_error}"));
+                });
+                if matches!(
+                    runtime.get_status(),
+                    SessionStatus::PasskeyRequired | SessionStatus::PasskeyConfirmationRequired
+                ) {
+                    runtime.set_status(SessionStatus::WaitingForQr);
+                    let _ = state
+                        .session_manager()
+                        .update_session_status(session_id, SessionStatus::WaitingForQr, false)
+                        .await;
+                }
+            }
+        }
         Event::Connected(_) => {
             tracing::info!("Session {}: Connected", session_id);
             super::reconcile::mark_logged_in(state, session_id, &runtime, &client).await;
