@@ -21,6 +21,8 @@ All notable changes to **waxum** will be documented in this file.
     that refusal now restarts pairing as well.
   - A QR code that rotates while a passkey step is pending no longer
     moves the session from `passkey_required` back to `waiting_for_qr`.
+    When the QR codes run out, the pending step fails and the session
+    returns to `waiting_for_qr`.
 
 ### Added
 
