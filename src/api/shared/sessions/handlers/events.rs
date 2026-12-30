@@ -1166,7 +1166,7 @@ pub(super) async fn persist_contact_event(
             if u.jid.server == wacore_binary::jid::SERVER_JID {
                 phone_str = Some(u.jid.user.to_string());
             }
-            source = if u.from_full_sync {
+            source = if u.sync_origin.is_full_sync() {
                 "appstate_sync"
             } else {
                 "appstate"
@@ -1320,7 +1320,7 @@ pub(super) fn event_to_json(
             serde_json::json!({
                 "jid": update.jid.to_string(),
                 "timestamp": update.timestamp.as_secs(),
-                "from_full_sync": update.from_full_sync,
+                "from_full_sync": update.sync_origin.is_full_sync(),
             })
         }
         Event::UndecryptableMessage(msg) => {
@@ -1349,7 +1349,7 @@ pub(super) fn event_to_json(
                 "call_id": sync.call_id,
                 "from_me": sync.from_me,
                 "timestamp": sync.timestamp.as_secs(),
-                "from_full_sync": sync.from_full_sync,
+                "from_full_sync": sync.sync_origin.is_full_sync(),
                 "record": format!("{:?}", sync.record),
             })
         }
@@ -1831,7 +1831,7 @@ mod tests {
             .from_me(false)
             .timestamp(Default::default())
             .action(Box::default())
-            .from_full_sync(false)
+            .sync_origin(wacore::types::events::AppStateSyncOrigin::Incremental)
             .build();
         let json = event_to_json(
             &wacore::types::events::Event::DeleteMessageForMeUpdate(update),
@@ -1879,7 +1879,7 @@ mod tests {
                         .unwrap_or_default(),
                 )
                 .record(Box::new(waproto::whatsapp::CallLogRecord::default()))
-                .from_full_sync(false)
+                .sync_origin(wacore::types::events::AppStateSyncOrigin::Incremental)
                 .build(),
         );
         assert_eq!(get_event_type(&call_log), "call_log_sync");
@@ -1918,7 +1918,7 @@ mod tests {
                         .unwrap_or_default(),
                 )
                 .record(Box::new(waproto::whatsapp::CallLogRecord::default()))
-                .from_full_sync(true)
+                .sync_origin(wacore::types::events::AppStateSyncOrigin::FullSync)
                 .build(),
         );
         let json = event_to_json(&call_log, "sess");

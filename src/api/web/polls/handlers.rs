@@ -22,7 +22,7 @@ struct PollInfo {
     question: String,
     options: Vec<String>,
     selectable: u32,
-    secret: Vec<u8>,
+    secret: whatsapp_rust::MessageSecret,
     creator: Jid,
 }
 
@@ -54,13 +54,16 @@ async fn poll_info(
         .message_context_info
         .as_option()
         .or_else(|| base.message_context_info.as_option())
-        .and_then(|c| c.message_secret.clone())
+        .and_then(|c| c.message_secret.as_deref())
         .filter(|s| !s.is_empty())
         .ok_or_else(|| {
             ApiError::BadRequest(
                 "the poll carries no message secret, so votes cannot be read".into(),
             )
         })?;
+    let secret = whatsapp_rust::MessageSecret::try_from(secret).map_err(|e| {
+        ApiError::BadRequest(format!("the poll carries an unusable message secret: {e}"))
+    })?;
     let creator = if stored.from_me {
         client.pn().ok_or(ApiError::NotConnected)?.to_non_ad()
     } else {
@@ -251,7 +254,7 @@ pub async fn vote(
     let hashes: Vec<Vec<u8>> = request
         .options
         .iter()
-        .map(|o| wacore::poll::compute_option_hash(o).to_vec())
+        .map(|o| wacore::poll::compute_option_hash(o).as_slice().to_vec())
         .collect();
     let (payload, iv) = wacore::poll::encrypt_poll_vote_with_secret(
         &hashes,

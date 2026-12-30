@@ -79,10 +79,10 @@ pub async fn list_subgroups(
         .into_iter()
         .map(|g| CommunitySubgroupItem {
             jid: g.id.to_string(),
+            announcement: g.is_default_sub_group(),
+            general_chat: g.is_general_chat(),
             subject: g.subject,
             participants: g.participant_count,
-            announcement: g.is_default_sub_group,
-            general_chat: g.is_general_chat,
         })
         .collect();
     Ok(Json(CommunitySubgroupsResponse { subgroups }))
@@ -144,7 +144,7 @@ pub async fn create_community(
         .map(wacore::iq::groups::GroupDescription::new)
         .transpose()
         .map_err(|e| bad(&e))?;
-    options.create_general_chat = false;
+    options.settings.create_general_chat = false;
     let created = client.community().create(options).await.map_err(internal)?;
     Ok(Json(CreateCommunityResponse {
         jid: created.metadata.id.to_string(),

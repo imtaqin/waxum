@@ -535,7 +535,7 @@ pub async fn set_group_picture(
     let jpeg = crate::api::web::profile::handlers::square_jpeg(bytes)?;
     client
         .groups()
-        .set_profile_picture(jid, jpeg)
+        .set_profile_picture(jid, jpeg.into())
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(crate::api::common::SuccessResponse::new()))

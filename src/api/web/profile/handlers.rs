@@ -194,7 +194,7 @@ pub async fn update_profile(
     }
     if let Some(jpeg) = picture {
         profile
-            .set_profile_picture(jpeg)
+            .set_profile_picture(jpeg.into())
             .await
             .map_err(|e| ApiError::Internal(format!("picture: {e}")))?;
         updated.push("picture");

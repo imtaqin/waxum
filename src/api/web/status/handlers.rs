@@ -203,9 +203,9 @@ pub async fn post_image_status(
         image_message: MessageField::some(nx!(wa::message::ImageMessage {
             url: Some(upload.url.clone()),
             direct_path: Some(upload.direct_path.clone()),
-            media_key: Some(upload.media_key.to_vec()),
-            file_sha256: Some(upload.file_sha256.to_vec()),
-            file_enc_sha256: Some(upload.file_enc_sha256.to_vec()),
+            media_key: Some(upload.media_key.as_bytes().to_vec()),
+            file_sha256: Some(upload.file_sha256.as_bytes().to_vec()),
+            file_enc_sha256: Some(upload.file_enc_sha256.as_bytes().to_vec()),
             file_length: Some(data.len() as u64),
             mimetype: Some(mimetype),
             caption: request.caption.clone(),
@@ -218,7 +218,7 @@ pub async fn post_image_status(
         .status()
         .send_image(
             upload,
-            thumbnail,
+            thumbnail.into(),
             request.caption.as_deref(),
             &recipients,
             Default::default(),

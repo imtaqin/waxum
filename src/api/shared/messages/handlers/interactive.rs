@@ -669,9 +669,9 @@ pub async fn execute_cta_url(
         Some(nx!(waproto::whatsapp::message::ImageMessage {
             url: Some(upload.url),
             direct_path: Some(upload.direct_path),
-            media_key: Some(upload.media_key.to_vec()),
-            file_sha256: Some(upload.file_sha256.to_vec()),
-            file_enc_sha256: Some(upload.file_enc_sha256.to_vec()),
+            media_key: Some(upload.media_key.as_bytes().to_vec()),
+            file_sha256: Some(upload.file_sha256.as_bytes().to_vec()),
+            file_enc_sha256: Some(upload.file_enc_sha256.as_bytes().to_vec()),
             file_length: Some(data.len() as u64),
             mimetype: Some(mimetype),
             ..Default::default()

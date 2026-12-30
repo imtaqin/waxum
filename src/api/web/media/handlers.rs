@@ -97,10 +97,12 @@ pub async fn upload_media(
     Ok(Json(UploadMediaResponse {
         url: upload_result.url,
         direct_path: upload_result.direct_path,
-        media_key: base64::engine::general_purpose::STANDARD.encode(upload_result.media_key),
-        file_sha256: base64::engine::general_purpose::STANDARD.encode(upload_result.file_sha256),
+        media_key: base64::engine::general_purpose::STANDARD
+            .encode(upload_result.media_key.as_bytes()),
+        file_sha256: base64::engine::general_purpose::STANDARD
+            .encode(upload_result.file_sha256.as_bytes()),
         file_enc_sha256: base64::engine::general_purpose::STANDARD
-            .encode(upload_result.file_enc_sha256),
+            .encode(upload_result.file_enc_sha256.as_bytes()),
         file_length: file_data.len() as u64,
         media_type,
         mimetype,
