@@ -57,9 +57,6 @@ pub(super) async fn handle_event(
         Event::PairingQrCode(wacore::types::events::PairingQrCode { code, .. }) => {
             tracing::info!("Session {}: QR code received", session_id);
             runtime.set_qr_codes(vec![code.clone()]);
-            // The QR refs keep rotating after a scan. While a passkey step
-            // is in flight the session stays in its passkey status: that
-            // step, not the new code, is what the client has to act on.
             if runtime.get_passkey().is_pending() {
                 tracing::debug!(
                     session_id = %session_id,
@@ -159,9 +156,6 @@ pub(super) async fn handle_event(
                 .await;
         }
         Event::PairingQrCodesExhausted(_) => {
-            // Nobody answered the passkey request before the pairing
-            // window closed. The session goes back to where an unscanned
-            // QR code leaves it.
             let passkey_error =
                 "the pairing window closed before the passkey link finished; scan a new QR code";
             if runtime.fail_pending_passkey(passkey_error) {
@@ -204,7 +198,6 @@ pub(super) async fn handle_event(
                     "socket dropped (unexpected) — auto-reconnect in flight"
                 );
             }
-            // A passkey handshake lives on the socket that started it.
             let passkey_error =
                 "the connection to WhatsApp dropped before the passkey link finished; scan the QR code again";
             if runtime.fail_pending_passkey(passkey_error) {
