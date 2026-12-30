@@ -760,21 +760,42 @@ pub async fn logout_session(
 /// (see [`force_rebuild`]) installs a new client while the old `run()` may
 /// still be draining a half-open socket; when the old one finally returns
 /// it must not mark the session disconnected or drop the new client.
+///
+/// Whoever stops a client on purpose (disconnect, logout, unlink, a forced
+/// rebuild, the end of the QR codes) calls `shutdown`, which the library
+/// reports as `ShutdownRequested`, or leaves a mark in the runtime first.
+/// A client that is still installed and ends any other way stopped on its
+/// own, and nothing will connect the session again: the watchdog only
+/// looks at sessions that have a client. That used to happen without a
+/// trace, so it is logged with the library's reason, and a session that
+/// was online also gets a `disconnected` event
+/// (`forced_by: "client_stopped"`).
 pub(super) async fn mark_disconnected_if_still_current(
     state: &AppState,
     session_id: &str,
     own_client: &std::sync::Arc<whatsapp_rust::Client>,
+    completion: &whatsapp_rust::RunCompletionReason,
 ) {
+    let mut stopped_in = None;
     if let Some(runtime) = state.get_session(session_id) {
-        let still_current = runtime
-            .get_client()
-            .is_none_or(|installed| is_current_client(Some(installed), own_client));
+        let installed = runtime.get_client();
+        let requested = runtime.take_stop_requested()
+            || matches!(
+                completion,
+                whatsapp_rust::RunCompletionReason::ShutdownRequested
+            );
+        let on_its_own = installed.is_some() && !requested;
+        let still_current =
+            installed.is_none_or(|installed| is_current_client(Some(installed), own_client));
         if !still_current {
             tracing::debug!(
                 session_id = %session_id,
                 "a replaced client finished running; leaving the current one in place"
             );
             return;
+        }
+        if on_its_own {
+            stopped_in = Some(runtime.get_status());
         }
         runtime.set_status(SessionStatus::Disconnected);
         runtime.set_client(None);
@@ -783,6 +804,46 @@ pub(super) async fn mark_disconnected_if_still_current(
         .session_manager()
         .update_session_status(session_id, SessionStatus::Disconnected, false)
         .await;
+
+    let Some(previous) = stopped_in else {
+        return;
+    };
+    let reason = format!("{completion:?}");
+    tracing::warn!(
+        session_id = %session_id,
+        status = %previous,
+        reason = %reason,
+        "client stopped on its own; the session stays disconnected until it is connected again"
+    );
+    if !was_online(previous) {
+        return;
+    }
+    let payload = serde_json::json!({
+        "session_id": session_id,
+        "event": "disconnected",
+        "timestamp": chrono::Utc::now().timestamp(),
+        "data": { "forced_by": "client_stopped", "reason": reason },
+    });
+    if let Ok(payload_str) = serde_json::to_string(&payload) {
+        state
+            .broadcast_to_webhooks(session_id, "disconnected", &payload_str)
+            .await;
+        state
+            .publish_to_nats(session_id, "disconnected", &payload_str)
+            .await;
+        if let Some(runtime) = state.get_session(session_id) {
+            runtime.broadcast_event(payload_str);
+        }
+    }
+}
+
+/// Whether a session in `status` was linked and in service, as opposed to
+/// still being paired. Only then is a stopped client an outage to report.
+fn was_online(status: SessionStatus) -> bool {
+    matches!(
+        status,
+        SessionStatus::LoggedIn | SessionStatus::Connected | SessionStatus::Connecting
+    )
 }
 
 /// Shuts down whatever client is still installed before a new one takes
@@ -919,9 +980,9 @@ pub(super) async fn connect_client(
         session_id.to_string(),
         own_client.clone(),
     ));
-    bot.run().await;
+    let completion = bot.run().await;
     reconciler.abort();
-    mark_disconnected_if_still_current(state, session_id, &own_client).await;
+    mark_disconnected_if_still_current(state, session_id, &own_client, &completion).await;
 
     Ok(())
 }
@@ -1051,9 +1112,9 @@ pub(super) async fn connect_client_with_pair_code(
         session_id.to_string(),
         own_client.clone(),
     ));
-    bot.run().await;
+    let completion = bot.run().await;
     reconciler.abort();
-    mark_disconnected_if_still_current(state, session_id, &own_client).await;
+    mark_disconnected_if_still_current(state, session_id, &own_client, &completion).await;
 
     Ok(())
 }
@@ -1101,6 +1162,20 @@ pub(super) fn is_current_client<T>(
 #[cfg(test)]
 mod client_guard_tests {
     use super::is_current_client;
+    use super::was_online;
+    use crate::api::shared::sessions::models::SessionStatus;
+
+    #[test]
+    fn only_a_linked_session_reports_a_stopped_client() {
+        assert!(was_online(SessionStatus::LoggedIn));
+        assert!(was_online(SessionStatus::Connected));
+        assert!(was_online(SessionStatus::Connecting));
+        assert!(!was_online(SessionStatus::WaitingForQr));
+        assert!(!was_online(SessionStatus::WaitingForPairCode));
+        assert!(!was_online(SessionStatus::PasskeyRequired));
+        assert!(!was_online(SessionStatus::PasskeyConfirmationRequired));
+        assert!(!was_online(SessionStatus::Disconnected));
+    }
     use std::sync::Arc;
 
     #[test]

@@ -8,6 +8,13 @@ All notable changes to **waxum** will be documented in this file.
 
 ### Fixed
 
+- A session whose client stopped on its own went to `disconnected`
+  without a log line or an event, and stayed there: the watchdog only
+  looks at sessions that have a client. It is now logged at WARN with the
+  library's reason, and a session that was linked also gets a
+  `disconnected` event with `forced_by: "client_stopped"` and that
+  reason, so the integration can alert someone. The session is not
+  reconnected automatically.
 - A passkey link could wait forever. `GET /sessions/{id}/passkey` kept
   answering `verifying` after the socket had dropped or WhatsApp had
   stopped answering, while the session itself was already showing a new
