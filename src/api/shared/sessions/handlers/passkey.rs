@@ -137,7 +137,10 @@ pub async fn submit_passkey(
     let assertion_json =
         serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))?;
     client
-        .send_passkey_response(Assertion::new(assertion_json, credential_id))
+        .send_passkey_response(Assertion::new(
+            whatsapp_rust::passkey::PasskeyAssertionJson::from_vec(assertion_json),
+            credential_id.into(),
+        ))
         .await
         .map_err(map_passkey_error)?;
 
