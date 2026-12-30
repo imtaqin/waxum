@@ -236,6 +236,7 @@ pub(super) async fn handle_event(
                 wacore::types::events::ConnectFailureReason::AccountLocked
             );
             if let Some(client) = runtime.get_client() {
+                runtime.mark_stop_requested();
                 if is_lock {
                     client.set_auto_reconnect(false);
                 }
