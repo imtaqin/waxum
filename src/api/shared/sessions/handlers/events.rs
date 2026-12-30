@@ -57,17 +57,24 @@ pub(super) async fn handle_event(
         Event::PairingQrCode(wacore::types::events::PairingQrCode { code, .. }) => {
             tracing::info!("Session {}: QR code received", session_id);
             runtime.set_qr_codes(vec![code.clone()]);
-            runtime.set_status(SessionStatus::WaitingForQr);
-            let now = chrono::Utc::now().timestamp();
-            runtime.update_pair_state(|ps| {
-                ps.last_qr_at = Some(now);
-                ps.attempts = ps.attempts.saturating_add(1);
-                ps.last_error = None;
-            });
-            let _ = state
-                .session_manager()
-                .update_session_status(session_id, SessionStatus::WaitingForQr, false)
-                .await;
+            if runtime.get_passkey().is_pending() {
+                tracing::debug!(
+                    session_id = %session_id,
+                    "QR code rotated while a passkey step is pending"
+                );
+            } else {
+                runtime.set_status(SessionStatus::WaitingForQr);
+                let now = chrono::Utc::now().timestamp();
+                runtime.update_pair_state(|ps| {
+                    ps.last_qr_at = Some(now);
+                    ps.attempts = ps.attempts.saturating_add(1);
+                    ps.last_error = None;
+                });
+                let _ = state
+                    .session_manager()
+                    .update_session_status(session_id, SessionStatus::WaitingForQr, false)
+                    .await;
+            }
         }
         Event::PairingCode(wacore::types::events::PairingCode { code, timeout, .. }) => {
             tracing::info!("Session {}: Pair code received: {}", session_id, code);
@@ -148,6 +155,29 @@ pub(super) async fn handle_event(
                 .update_session_status(session_id, runtime.get_status(), false)
                 .await;
         }
+        Event::PairingQrCodesExhausted(_) => {
+            let passkey_error =
+                "the pairing window closed before the passkey link finished; scan a new QR code";
+            if runtime.fail_pending_passkey(passkey_error) {
+                tracing::warn!(
+                    session_id = %session_id,
+                    "passkey step abandoned: QR codes exhausted"
+                );
+                runtime.update_pair_state(|ps| {
+                    ps.last_error = Some(format!("passkey: {passkey_error}"));
+                });
+                if matches!(
+                    runtime.get_status(),
+                    SessionStatus::PasskeyRequired | SessionStatus::PasskeyConfirmationRequired
+                ) {
+                    runtime.set_status(SessionStatus::WaitingForQr);
+                    let _ = state
+                        .session_manager()
+                        .update_session_status(session_id, SessionStatus::WaitingForQr, false)
+                        .await;
+                }
+            }
+        }
         Event::Connected(_) => {
             tracing::info!("Session {}: Connected", session_id);
             super::reconcile::mark_logged_in(state, session_id, &runtime, &client).await;
@@ -167,6 +197,17 @@ pub(super) async fn handle_event(
                     reason = %reason,
                     "socket dropped (unexpected) — auto-reconnect in flight"
                 );
+            }
+            let passkey_error =
+                "the connection to WhatsApp dropped before the passkey link finished; scan the QR code again";
+            if runtime.fail_pending_passkey(passkey_error) {
+                tracing::warn!(
+                    session_id = %session_id,
+                    "passkey step abandoned: socket dropped"
+                );
+                runtime.update_pair_state(|ps| {
+                    ps.last_error = Some(format!("passkey: {passkey_error}"));
+                });
             }
             runtime.set_status(SessionStatus::Connecting);
             runtime.mark_reconnecting_now();
@@ -188,6 +229,7 @@ pub(super) async fn handle_event(
                 wacore::types::events::ConnectFailureReason::AccountLocked
             );
             if let Some(client) = runtime.get_client() {
+                runtime.mark_stop_requested();
                 if is_lock {
                     client.set_auto_reconnect(false);
                 }

@@ -4,6 +4,39 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-30
+
+### Changed
+
+- whatsapp-rust moves to `9a915a6`. Request, response and event shapes
+  are unchanged. A poll whose stored message secret has the wrong length
+  is now refused with a 400 instead of failing while votes are read.
+
+### Fixed
+
+- A session whose client stopped on its own went to `disconnected`
+  without a log line or an event, and stayed there: the watchdog only
+  looks at sessions that have a client. It is now logged at WARN with the
+  library's reason, and a session that was linked also gets a
+  `disconnected` event with `forced_by: "client_stopped"` and that
+  reason, so the integration can alert someone. The session is not
+  reconnected automatically.
+- A passkey link could wait forever. `GET /sessions/{id}/passkey` kept
+  answering `verifying` after the socket had dropped or WhatsApp had
+  stopped answering, while the session itself was already showing a new
+  QR code. Now:
+  - A dropped socket fails the pending step (`failed`, with the reason).
+  - An assertion WhatsApp does not answer within
+    `PASSKEY_VERIFY_TIMEOUT_SECS` (default 30, `0` disables) fails the
+    step and pairing restarts with a new QR code. Without the restart the
+    unanswered handshake stayed open on the socket and every later
+    assertion was refused with "a passkey link is already in progress";
+    that refusal now restarts pairing as well.
+  - A QR code that rotates while a passkey step is pending no longer
+    moves the session from `passkey_required` back to `waiting_for_qr`.
+    When the QR codes run out, the pending step fails and the session
+    returns to `waiting_for_qr`.
+
 ### Added
 
 - Messaging bridge forwarding rules, configured from the environment:

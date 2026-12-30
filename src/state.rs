@@ -239,6 +239,10 @@ pub struct SessionState {
     /// Pending SHORTCAKE_PASSKEY step. Memory only: the server's options
     /// and code are short-lived and a restart restarts the link anyway.
     pub passkey: RwLock<PasskeyStateResponse>,
+    /// Set by a handler that is about to stop the installed client by other
+    /// means than `shutdown`, so the end of its `run()` is not reported as
+    /// a client that stopped on its own.
+    stop_requested: AtomicBool,
 
     pub status: RwLock<SessionStatus>,
 
@@ -400,6 +404,7 @@ impl SessionState {
             qr_codes: RwLock::new(Vec::new()),
             pair_code: RwLock::new(None),
             passkey: RwLock::new(PasskeyStateResponse::none()),
+            stop_requested: AtomicBool::new(false),
             status: RwLock::new(SessionStatus::Disconnected),
             event_tx,
             storage_path,
@@ -655,6 +660,27 @@ impl SessionState {
 
     pub fn set_passkey(&self, state: PasskeyStateResponse) {
         *self.passkey.write() = state;
+    }
+
+    pub fn mark_stop_requested(&self) {
+        self.stop_requested.store(true, Ordering::Release);
+    }
+
+    /// Reads and clears the mark left by [`Self::mark_stop_requested`].
+    pub fn take_stop_requested(&self) -> bool {
+        self.stop_requested.swap(false, Ordering::AcqRel)
+    }
+
+    /// Marks a passkey step that is in flight as failed with `error`, so
+    /// the client stops waiting on it. Returns whether there was one.
+    pub fn fail_pending_passkey(&self, error: &str) -> bool {
+        let mut passkey = self.passkey.write();
+        if !passkey.is_pending() {
+            return false;
+        }
+        let failed = passkey.interrupted(error);
+        *passkey = failed;
+        true
     }
 
     /// Drops any pending passkey step and, when the session was parked in

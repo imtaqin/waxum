@@ -321,6 +321,28 @@ impl PasskeyStateResponse {
             ..Self::none()
         }
     }
+
+    /// Whether a step is in flight: an assertion is awaited or being
+    /// verified, or a pairing code is waiting for confirmation.
+    pub fn is_pending(&self) -> bool {
+        matches!(
+            self.status,
+            PasskeyStage::AwaitingResponse
+                | PasskeyStage::Verifying
+                | PasskeyStage::AwaitingConfirmation
+        )
+    }
+
+    /// The `failed` state for a step that was cut short, keeping the
+    /// relying party. `continuation` is set once the assertion had been
+    /// sent.
+    pub fn interrupted(&self, error: &str) -> Self {
+        Self::failed(
+            self.rp_id.clone(),
+            error,
+            self.status != PasskeyStage::AwaitingResponse,
+        )
+    }
 }
 
 /// Inner `response` object of a WebAuthn `PublicKeyCredential` assertion.
