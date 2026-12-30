@@ -4,7 +4,13 @@ All notable changes to **waxum** will be documented in this file.
 
 ## [Unreleased]
 
-## [0.20.0] - 2026-12-29
+## [0.20.0] - 2026-12-30
+
+### Changed
+
+- whatsapp-rust moves to `9a915a6`. Request, response and event shapes
+  are unchanged. A poll whose stored message secret has the wrong length
+  is now refused with a 400 instead of failing while votes are read.
 
 ### Fixed
 
