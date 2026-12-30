@@ -92,6 +92,13 @@ pub enum WebhookEvent {
     /// enc-decrypt-failed forwarding lease, which it acquires for every
     /// connected client.
     EncDecryptFailed,
+
+    /// The session's proxy stopped working. The session keeps retrying
+    /// through it and does not connect directly.
+    ProxyDown,
+
+    /// A proxy that was down carries the WhatsApp connection again.
+    ProxyUp,
 }
 
 impl WebhookEvent {
@@ -130,6 +137,8 @@ impl WebhookEvent {
             WebhookEvent::CallLogSync => event == "call_log_sync",
             WebhookEvent::StreamError => event == "stream_error",
             WebhookEvent::EncDecryptFailed => event == "enc_decrypt_failed",
+            WebhookEvent::ProxyDown => event == "proxy_down",
+            WebhookEvent::ProxyUp => event == "proxy_up",
         }
     }
 
@@ -168,6 +177,8 @@ impl WebhookEvent {
             WebhookEvent::CallLogSync => "call_log_sync",
             WebhookEvent::StreamError => "stream_error",
             WebhookEvent::EncDecryptFailed => "enc_decrypt_failed",
+            WebhookEvent::ProxyDown => "proxy_down",
+            WebhookEvent::ProxyUp => "proxy_up",
         }
     }
 
@@ -209,6 +220,8 @@ impl WebhookEvent {
             "call_log_sync" => Some(WebhookEvent::CallLogSync),
             "stream_error" => Some(WebhookEvent::StreamError),
             "enc_decrypt_failed" => Some(WebhookEvent::EncDecryptFailed),
+            "proxy_down" => Some(WebhookEvent::ProxyDown),
+            "proxy_up" => Some(WebhookEvent::ProxyUp),
             _ => None,
         }
     }

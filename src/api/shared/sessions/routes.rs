@@ -40,4 +40,10 @@ pub fn session_routes() -> Router<AppState> {
             post(handlers::import_session).layer(DefaultBodyLimit::max(MAX_SESSION_IMPORT_BYTES)),
         )
         .route("/{session_id}/device", get(handlers::get_device_info))
+        .route(
+            "/{session_id}/settings/proxy",
+            get(handlers::get_session_proxy)
+                .put(handlers::set_session_proxy)
+                .delete(handlers::clear_session_proxy),
+        )
 }

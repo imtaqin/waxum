@@ -155,6 +155,57 @@ pub struct CreateSessionRequest {
     /// Optional device props override applied to the auto-spawned QR connect.
     /// Only honored on the first pair — subsequent connects reuse persisted props.
     pub device: Option<DevicePropsRequest>,
+    /// Optional HTTP CONNECT proxy for this session, stored before its
+    /// first connection. Same format and rules as
+    /// `PUT /sessions/{id}/settings/proxy`. With `reuse` it must match the
+    /// proxy the session already has.
+    #[schema(example = "http://user:password@203.0.113.10:8080")]
+    pub proxy: Option<String>,
+}
+
+/// Body of `PUT /sessions/{id}/settings/proxy`.
+#[derive(Deserialize, ToSchema)]
+pub struct SetSessionProxyRequest {
+    /// `http://[user:password@]host:port`. Credentials are sent as written;
+    /// percent-encoding is not supported.
+    #[schema(example = "http://user:password@203.0.113.10:8080")]
+    pub url: String,
+}
+
+/// Whether a session's proxy is working, judged by its WhatsApp connection.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProxyState {
+    /// Not enough connections yet to tell.
+    #[default]
+    Unknown,
+    /// The last connection reached WhatsApp through the proxy.
+    Up,
+    /// Several connections in a row failed. The session keeps retrying
+    /// through the same proxy and never connects without it.
+    Down,
+}
+
+/// A session's proxy and its health. The password is never returned.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct SessionProxyStatus {
+    /// The proxy URL with the password masked.
+    #[schema(example = "http://user:***@203.0.113.10:8080")]
+    pub url: String,
+    pub state: ProxyState,
+    /// Failed connections since the last one that worked.
+    pub consecutive_failures: u32,
+    /// Error of the most recent failed connection.
+    pub last_error: Option<String>,
+    /// Unix seconds since when the proxy is considered down.
+    pub down_since: Option<i64>,
+}
+
+/// Response of the `settings/proxy` endpoints.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SessionProxyResponse {
+    /// `null` when the session connects directly (the default).
+    pub proxy: Option<SessionProxyStatus>,
 }
 
 /// Response after creating a session
@@ -412,6 +463,9 @@ pub struct SessionStatusResponse {
     /// `null` when there is no live client in this process at all (the
     /// coarse `status`/`is_logged_in` above already cover that case).
     pub reachability: Option<String>,
+    /// The session's proxy and whether it works; `null` without one. A
+    /// session whose proxy is down keeps `status: connecting`.
+    pub proxy: Option<SessionProxyStatus>,
     /// Where inbound traffic stops, for "connected but no webhooks"
     /// reports: compare `last_data_received_at` (the socket), the client's
     /// `messages_received` (decrypted), `messages_forwarded` (reached

@@ -43,7 +43,8 @@ async fn init_sqlite(pool: &crate::db::session::SqlitePool) -> anyhow::Result<()
                 cloud_app_secret TEXT, \
                 cloud_webhook_verify_token TEXT, \
                 cloud_flow_private_key TEXT, \
-                cloud_flow_forward_url TEXT \
+                cloud_flow_forward_url TEXT, \
+                proxy_url TEXT \
              ); \
              CREATE TABLE IF NOT EXISTS webhooks ( \
                 id TEXT PRIMARY KEY, \
@@ -197,6 +198,7 @@ async fn init_sqlite(pool: &crate::db::session::SqlitePool) -> anyhow::Result<()
             ("cloud_webhook_verify_token", "TEXT"),
             ("cloud_flow_private_key", "TEXT"),
             ("cloud_flow_forward_url", "TEXT"),
+            ("proxy_url", "TEXT"),
         ] {
             if !existing_session_columns.contains(column) {
                 sqlite_raw::exec_batch(
@@ -279,6 +281,7 @@ async fn init_postgres(pool: &deadpool_postgres::Pool) -> anyhow::Result<()> {
         "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS cloud_webhook_verify_token TEXT",
         "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS cloud_flow_private_key TEXT",
         "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS cloud_flow_forward_url TEXT",
+        "ALTER TABLE sessions ADD COLUMN IF NOT EXISTS proxy_url TEXT",
     ] {
         client.execute(sql, &[]).await?;
     }
@@ -829,6 +832,7 @@ async fn init_mysql(pool: &mysql_async::Pool) -> anyhow::Result<()> {
         "ALTER TABLE sessions ADD COLUMN cloud_webhook_verify_token TEXT NULL",
         "ALTER TABLE sessions ADD COLUMN cloud_flow_private_key TEXT NULL",
         "ALTER TABLE sessions ADD COLUMN cloud_flow_forward_url TEXT NULL",
+        "ALTER TABLE sessions ADD COLUMN proxy_url TEXT NULL",
     ];
     for sql in &migrations {
         let _ = conn.query_drop(*sql).await;

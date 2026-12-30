@@ -75,6 +75,7 @@ Production-grade. **230+ REST endpoints across 34 feature modules.**
 | Bulk purge (by status, older-than, dry-run) | `POST /sessions/purge` |
 | Bulk disconnect / reconnect | `POST /sessions/{disconnect,reconnect}-all` |
 | Re-enable all tripped webhook circuits | `POST /webhooks/reenable-all` |
+| Own outbound HTTP proxy per session | `GET/PUT/DELETE /sessions/{sid}/settings/proxy`, or `proxy` in `POST /sessions` |
 | Export / import a session between instances (zip of local storage) | `POST /sessions/{sid}/export`, `POST /sessions/{sid}/import` |
 
 ### Groups
@@ -152,6 +153,7 @@ Production-grade. **230+ REST endpoints across 34 feature modules.**
 | Gap | Why |
 |---|---|
 | Group voice call | **Blocked upstream** — `whatsapp-rust` has no multi-party relay/SFU client at all (single-peer engine only). Not a waxum-side gap; would need its own library-level project in `whatsapp-rust` first. |
+| Calls on a session with its own proxy | Refused with `409`. Call media is UDP, which an HTTP CONNECT proxy cannot carry, and sending it directly would expose the server's address. |
 | Encryption at rest | Not implemented. `libsqlite3-sys` (shared with `whatsapp-rust-sqlite-storage`) would need a `bundled-sqlcipher` build, which pulls in OpenSSL and breaks single-binary/cross-compile builds. Use OS/disk-level encryption (LUKS, BitLocker, encrypted volumes) instead — the standard approach for encryption at rest, and zero code changes. |
 
 ## Console

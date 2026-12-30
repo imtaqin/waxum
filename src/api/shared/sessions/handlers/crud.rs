@@ -27,7 +27,8 @@ use super::*;
         (status = 201, description = "Session created and connecting", body = CreateSessionResponse),
         (status = 200, description = "Existing session reused (re-scan started on the same slot)", body = CreateSessionResponse),
         (status = 400, description = "Invalid request"),
-        (status = 409, description = "Session ID already exists (set `reuse: true` to re-scan the same slot)")
+        (status = 403, description = "`proxy` given with a session-scoped token"),
+        (status = 409, description = "Session ID already exists (set `reuse: true` to re-scan the same slot), or exists with a different `proxy`")
     )
 )]
 pub async fn create_session(
@@ -43,6 +44,13 @@ pub async fn create_session(
             ));
         }
     }
+    let proxy = match &request.proxy {
+        Some(url) => {
+            require_superadmin(&scope)?;
+            Some(crate::proxy::SessionProxy::parse(url).map_err(ApiError::BadRequest)?)
+        }
+        None => None,
+    };
     let session_id = request.id.unwrap_or_else(|| Uuid::new_v4().to_string());
 
     if let Some(existing) = state
@@ -53,6 +61,12 @@ pub async fn create_session(
     {
         if !request.reuse.unwrap_or(false) {
             return Err(ApiError::AlreadyConnected);
+        }
+        if proxy.is_some() && !still_uses_proxy(&state, &session_id, proxy.as_ref()).await? {
+            return Err(ApiError::Conflict(
+                "the session exists with a different proxy; change it with PUT /sessions/{id}/settings/proxy"
+                    .to_string(),
+            ));
         }
         let connect_req = request
             .device
@@ -71,6 +85,19 @@ pub async fn create_session(
         .create_session(&session_id, request.name.as_deref(), &storage_path)
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
+
+    if let Some(proxy) = &proxy {
+        if let Err(e) = state
+            .session_manager()
+            .set_proxy_url(&session_id, Some(proxy.as_url()))
+            .await
+        {
+            let _ = state.session_manager().delete_session(&session_id).await;
+            return Err(ApiError::Internal(format!(
+                "could not store the session proxy, session not created: {e}"
+            )));
+        }
+    }
 
     if let Some(webhook_req) = request.webhook {
         let webhook_id = Uuid::new_v4().to_string();
@@ -354,6 +381,7 @@ pub async fn get_session_status(
         push_name: session.push_name,
         pair,
         reachability,
+        proxy: proxy_status(&state, &session_id).await?,
         diagnostics,
     }))
 }

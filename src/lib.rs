@@ -48,6 +48,7 @@ pub mod nats;
 pub mod net;
 pub mod net_guard;
 pub mod preflight;
+pub mod proxy;
 pub mod state;
 pub mod storage;
 pub mod workers;

@@ -342,6 +342,8 @@ pub struct SessionState {
     /// diagnostics.
     pub messages_forwarded: std::sync::atomic::AtomicU64,
     pub last_message_forwarded_at: std::sync::atomic::AtomicI64,
+    /// See [`SessionState::install_proxy`].
+    proxy_health: RwLock<Option<Arc<crate::proxy::ProxyHealth>>>,
 }
 
 /// Bounded set of the most recent message keys seen on one session,
@@ -426,7 +428,29 @@ impl SessionState {
             )),
             messages_forwarded: std::sync::atomic::AtomicU64::new(0),
             last_message_forwarded_at: std::sync::atomic::AtomicI64::new(0),
+            proxy_health: RwLock::new(None),
         }
+    }
+
+    /// Health of the proxy the current client was built with, or `None`
+    /// when it connects directly.
+    pub fn proxy_health(&self) -> Option<Arc<crate::proxy::ProxyHealth>> {
+        self.proxy_health.read().clone()
+    }
+
+    /// Records the proxy the next client is built with. The same proxy
+    /// keeps its health, so rebuilding a client does not report a proxy
+    /// that is still down as down again.
+    pub fn install_proxy(
+        &self,
+        proxy: Option<crate::proxy::SessionProxy>,
+    ) -> Option<Arc<crate::proxy::ProxyHealth>> {
+        let mut slot = self.proxy_health.write();
+        let unchanged = slot.as_ref().map(|health| health.proxy()) == proxy.as_ref();
+        if !unchanged {
+            *slot = proxy.map(|p| Arc::new(crate::proxy::ProxyHealth::new(p)));
+        }
+        slot.clone()
     }
 
     pub fn auto_reconnect_enabled(&self) -> bool {
