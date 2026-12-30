@@ -776,15 +776,12 @@ pub(super) async fn mark_disconnected_if_still_current(
     own_client: &std::sync::Arc<whatsapp_rust::Client>,
     completion: &whatsapp_rust::RunCompletionReason,
 ) {
+    use whatsapp_rust::RunCompletionReason;
+
     let mut stopped_in = None;
     if let Some(runtime) = state.get_session(session_id) {
         let installed = runtime.get_client();
-        let requested = runtime.take_stop_requested()
-            || matches!(
-                completion,
-                whatsapp_rust::RunCompletionReason::ShutdownRequested
-            );
-        let on_its_own = installed.is_some() && !requested;
+        let was_installed = installed.is_some();
         let still_current =
             installed.is_none_or(|installed| is_current_client(Some(installed), own_client));
         if !still_current {
@@ -794,7 +791,9 @@ pub(super) async fn mark_disconnected_if_still_current(
             );
             return;
         }
-        if on_its_own {
+        let marked = runtime.take_stop_requested();
+        let shut_down = matches!(completion, RunCompletionReason::ShutdownRequested);
+        if was_installed && !marked && !shut_down {
             stopped_in = Some(runtime.get_status());
         }
         runtime.set_status(SessionStatus::Disconnected);
